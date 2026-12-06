@@ -810,3 +810,87 @@ test("extractProductsFromSnapshot extrai produtos sem DOMParser no Side Panel", 
   assert.ok(matchesBrowserProduct(products[0], rosu));
   assert.ok(matchesBrowserProduct(products[1], rosu));
 });
+
+test("Droga Raia Leve + Pague, preço unitário, Nissei URL e VTEX NomeSubstanciaPrincipioAtivo", async () => {
+  const [rosu, met1000] = parsePrescriptionText(`
+    1. Rosuvastatina 20mg - 1cx
+    2. Metformina 1000mg - 1cx
+  `);
+
+  // Droga Raia card real com "Leve + Pague - 1 por R$ 25,98 2 por R$ 19,98 cada"
+  const raiaSnapshot = {
+    jsonTexts: [],
+    cards: [
+      {
+        cardText:
+          "% Especial Rosuvastatina Cálcica 20mg 30 comprimidos Althaia Genérico Leve + Pague - 1 por R$ 25,98 2 por R$ 19,98 cada Comprar",
+        pickedTitle: "Rosuvastatina Cálcica 20mg 30 comprimidos Althaia Genérico",
+        anchorText: "Rosuvastatina Cálcica 20mg",
+        attrTexts: ["Rosuvastatina Cálcica 20mg 30 comprimidos Althaia Genérico"],
+        href: "/rosuvastatina-calcica-20mg-althaia.html",
+      },
+      {
+        cardText: "Rosuvastatina Cálcica 20mg 30 comprimidos Produto indisponível Avise-me quando chegar R$ 15,00",
+        pickedTitle: "Rosuvastatina Cálcica 20mg 30 comprimidos",
+        anchorText: "Rosuvastatina",
+        attrTexts: [],
+        href: "/esgotado.html",
+      },
+    ],
+  };
+
+  const raiaProducts = extractProductsFromSnapshot(raiaSnapshot, "https://www.drogaraia.com.br");
+  assert.equal(raiaProducts.length, 1);
+  assert.equal(raiaProducts[0].price, 25.98);
+  assert.ok(matchesBrowserProduct(raiaProducts[0], rosu));
+
+  // Nissei searchTemplate atualizado para /pesquisa/{query}
+  const nissei = ALL_STORES.find((s) => s.id === "nissei");
+  assert.equal(nissei.searchTemplate, "https://www.farmaciasnissei.com.br/pesquisa/{query}");
+
+  // VTEX NomeSubstanciaPrincipioAtivo + combo separado por ";" + fallback "metformina 1g"
+  const pagueMenos = ALL_STORES.find((s) => s.id === "paguemenos");
+  const seenQueries = [];
+  const mockFetch = async (url) => {
+    if (url.includes("/regions")) return { ok: true, status: 200, json: async () => [] };
+    if (url.includes("/products/search")) {
+      const q = decodeURIComponent(url.match(/ft=([^&]+)/)[1]);
+      seenQueries.push(q);
+      if (q === "metformina 1000") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              productName: "Meritor 2mg + 1000mg 30cp",
+              NomeSubstanciaPrincipioAtivo: ["Cloridrato De Metformina;Glimepirida"],
+              items: [{ itemId: "combo1", sellers: [{ sellerId: "1", commertialOffer: { Price: 50, AvailableQuantity: 5 } }] }],
+            },
+          ],
+        };
+      }
+      if (q === "metformina 1g") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              productName: "Glifage 1g com 30 Comprimidos",
+              NomeSubstanciaPrincipioAtivo: ["Cloridrato De Metformina"],
+              link: "/glifage-1g/p",
+              items: [{ itemId: "glif1", sellers: [{ sellerId: "1", commertialOffer: { Price: 41.5, AvailableQuantity: 5 } }] }],
+            },
+          ],
+        };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const quotes = await findCheapestInVtexStore(pagueMenos, [met1000], "80540-180", mockFetch);
+  assert.ok(seenQueries.includes("metformina 1000"));
+  assert.ok(seenQueries.includes("metformina 1g"));
+  assert.equal(quotes[met1000.key].productName, "Glifage 1g com 30 Comprimidos");
+  assert.equal(quotes[met1000.key].price, 41.5);
+});

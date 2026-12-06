@@ -3,7 +3,21 @@
 const INSTALLMENT_RE = /\d+\s*x\s*(?:de\s*)?R\$\s*[\d.,]+/gi;
 const PROMO_PRICE_NOISE_RE =
   /(?:economize|desconto(?:\s+de)?|cashback|ganhe|frete(?:\s+gr[aá]tis)?(?:\s+a\s+partir|\s+acima)?(?:\s+de)?)\s*R\$\s*[\d.,]+/gi;
+const MULTI_UNIT_PROMO_RE =
+  /(?:(?:a\s+partir\s+de\s+)?(?:[2-9]|\d{2,})\s*(?:por|un(?:id(?:ades?)?)?|caixas?)\s*(?:de\s*)?R\$\s*[\d.,]+(?:\s*cada)?)/gi;
 const BRL_PRICE_RE = /R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/g;
+const OUT_OF_STOCK_RE = /\b(?:produto\s+indispon[ií]vel|avise-?me\s+quando\s+chegar|sem\s+estoque|esgotado)\b/i;
+
+function extractRawBrlValues(text) {
+  const prices = [];
+  for (const match of String(text || "").matchAll(BRL_PRICE_RE)) {
+    const val = Number(match[1].replace(/\./g, "").replace(",", "."));
+    if (Number.isFinite(val) && val > 0) {
+      prices.push(Number(val.toFixed(2)));
+    }
+  }
+  return prices;
+}
 
 export function parseBrlPrices(text) {
   const normalized = String(text || "")
@@ -13,14 +27,10 @@ export function parseBrlPrices(text) {
     .replace(INSTALLMENT_RE, " ")
     .replace(PROMO_PRICE_NOISE_RE, " ");
 
-  const prices = [];
-  for (const match of cleaned.matchAll(BRL_PRICE_RE)) {
-    const val = Number(match[1].replace(/\./g, "").replace(",", "."));
-    if (Number.isFinite(val) && val > 0) {
-      prices.push(Number(val.toFixed(2)));
-    }
-  }
-  return prices;
+  const singleUnitCleaned = cleaned.replace(MULTI_UNIT_PROMO_RE, " ");
+  const singlePrices = extractRawBrlValues(singleUnitCleaned);
+  if (singlePrices.length > 0) return singlePrices;
+  return extractRawBrlValues(cleaned);
 }
 
 function coercePrice(value) {
@@ -327,6 +337,9 @@ function resolveTitleFromPicked(picked, attrTexts, fallbackText) {
 }
 
 function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts, href }, baseUrl) {
+  if (OUT_OF_STOCK_RE.test(cardText || "") && !/\b(?:comprar|adicionar)\b/i.test(cardText || "")) {
+    return null;
+  }
   const prices = parseBrlPrices(cardText);
   if (prices.length === 0) return null;
 

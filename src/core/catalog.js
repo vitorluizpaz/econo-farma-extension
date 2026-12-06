@@ -86,7 +86,7 @@ export const BROWSER_STORES = [
     name: "Farmácias Nissei",
     type: "browser",
     baseUrl: "https://www.farmaciasnissei.com.br",
-    searchTemplate: "https://www.farmaciasnissei.com.br/pesquisa?q={query}",
+    searchTemplate: "https://www.farmaciasnissei.com.br/pesquisa/{query}",
     ufs: ["PR", "SC", "SP"],
     defaultEnabled: true,
   },

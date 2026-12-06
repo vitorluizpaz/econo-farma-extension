@@ -351,7 +351,7 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
             }
             if (node.nodeType === 1) {
               const tag = node.tagName;
-              if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return;
+              if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "SVG") return;
               for (const child of node.childNodes || []) walk(child);
             }
           };
@@ -359,116 +359,80 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
           return (parts.length > 0 ? parts.join(" ") : el.textContent || "").replace(/\s+/g, " ").trim();
         };
 
-        const directPriceChildrenCount = (container) => {
-          let count = 0;
-          for (const child of container.children || []) {
-            const tag = child.tagName;
-            if (tag !== "ARTICLE" && tag !== "LI" && tag !== "DIV" && tag !== "A") continue;
-            const txt = child.textContent || "";
-            if (txt.includes("R$") && (tag === "A" || child.querySelector("a[href]"))) {
-              count += 1;
-            }
-          }
-          return count;
-        };
-
-        const hasDisjointLinks = (card) => {
-          const hrefs = new Set();
-          for (const a of card.querySelectorAll("a[href]")) {
-            const valid = validHref(a.getAttribute("href"));
-            if (valid) hrefs.add(valid);
-          }
-          if (hrefs.size < 2) return false;
-
-          const leafHrefs = new Set();
-          let leafBlocks = 0;
-          for (const cand of card.querySelectorAll("article, li, div, section, a[href]")) {
-            const candText = spacedText(cand);
-            if (!candText.includes("R$") || stripPrice(candText).length < 12) continue;
-
-            const ownHrefs = new Set();
-            if (cand.tagName === "A") {
-              const h = validHref(cand.getAttribute("href"));
-              if (h) ownHrefs.add(h);
-            } else {
-              for (const a of cand.querySelectorAll("a[href]")) {
-                const h = validHref(a.getAttribute("href"));
-                if (h) ownHrefs.add(h);
-              }
-            }
-            if (ownHrefs.size === 0) continue;
-
-            let hasSmaller = false;
-            for (const desc of cand.querySelectorAll("article, li, div, section, a[href]")) {
-              const descText = spacedText(desc);
-              if (!descText.includes("R$") || stripPrice(descText).length < 12) continue;
-              if (desc.tagName === "A") {
-                if (validHref(desc.getAttribute("href"))) {
-                  hasSmaller = true;
-                  break;
-                }
-              } else {
-                for (const a of desc.querySelectorAll("a[href]")) {
-                  if (validHref(a.getAttribute("href"))) {
-                    hasSmaller = true;
-                    break;
-                  }
-                }
-                if (hasSmaller) break;
-              }
-            }
-            if (!hasSmaller) {
-              leafBlocks += 1;
-              for (const h of ownHrefs) leafHrefs.add(h);
-              if (leafBlocks >= 2 && leafHrefs.size >= 2) return true;
-            }
-          }
-          return false;
-        };
-
-        const isMultiWrapper = (card) => {
-          let pricedItems = 0;
+        const isSimpleMultiWrapper = (card) => {
+          if (card.querySelectorAll("h2, h3").length >= 2) return true;
+          let pricedArticles = 0;
           for (const item of card.querySelectorAll("article, li")) {
             if ((item.textContent || "").includes("R$") && item.querySelector("a[href]")) {
-              pricedItems += 1;
-              if (pricedItems >= 2) return true;
+              pricedArticles += 1;
+              if (pricedArticles >= 2) return true;
             }
           }
-          if (card.querySelectorAll("h2, h3").length >= 2) return true;
-          if (directPriceChildrenCount(card) >= 2) return true;
-          for (const child of card.children || []) {
-            const tag = child.tagName;
-            if ((tag === "DIV" || tag === "UL" || tag === "SECTION") && directPriceChildrenCount(child) >= 2) {
-              return true;
-            }
+          const productHrefs = new Set();
+          for (const a of card.querySelectorAll("a[href]")) {
+            const h = validHref(a.getAttribute("href"));
+            if (h) productHrefs.add(h.split("?")[0]);
+            if (productHrefs.size >= 3) return true;
           }
-          return hasDisjointLinks(card);
+          return false;
         };
 
         const jsonTexts = [];
         for (const s of document.querySelectorAll("script#__NEXT_DATA__, script[type*='ld+json' i]")) {
           const raw = (s.textContent || "").trim();
-          if (raw) jsonTexts.push(raw);
+          if (raw && raw.length <= 600000) jsonTexts.push(raw);
         }
 
         const titleSelectors = [
+          "[data-target='nome_produto']",
+          ".item-name",
           "h2",
           "h3",
           "h4",
+          "[class*='product-name' i]",
           "[class*='title' i]",
           "[class*='name' i]",
           "[data-testid*='name' i]",
           "[data-testid*='title' i]",
         ];
 
-        const cards = [];
-        for (const card of document.querySelectorAll("article, li, div, a[href]")) {
-          if (card.closest("header, nav, footer")) continue;
-          const cardText = spacedText(card);
-          if (!cardText.includes("R$") || cardText.length > 1800) continue;
+        const seenCards = new Set();
+        const candidateEls = [];
+        const addCandidate = (el) => {
+          if (!el || seenCards.has(el) || el.closest("header, nav, footer")) return;
+          seenCards.add(el);
+          candidateEls.push(el);
+        };
 
+        // 1. Seletores diretos e rápidos O(N) (Droga Raia, Drogasil, Panvel, Nissei)
+        for (const el of document.querySelectorAll(
+          "article[data-item-id], article[data-card], article, a[href*='/p-'], [data-testid*='product-card' i], .product-card, .card-produto"
+        )) {
+          addCandidate(el);
+        }
+
+        // Ancestrais de cards Nissei ([data-target='nome_produto'])
+        for (const nameEl of document.querySelectorAll("[data-target='nome_produto']")) {
+          let cur = nameEl.parentElement;
+          for (let depth = 0; depth < 6 && cur; depth += 1) {
+            const txt = cur.textContent || "";
+            if (txt.includes("R$") && txt.length <= 1800 && cur.querySelector("a[href]")) {
+              addCandidate(cur);
+              break;
+            }
+            cur = cur.parentElement;
+          }
+        }
+
+        const extractCard = (card, checkMulti) => {
+          const rawQuick = card.textContent || "";
+          if (!rawQuick.includes("R$") || rawQuick.length > 2200) return null;
           const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
-          if (!anchor || isMultiWrapper(card)) continue;
+          if (!anchor) return null;
+          if (checkMulti && isSimpleMultiWrapper(card)) return null;
+
+          const cardText = spacedText(card);
+          if (!cardText.includes("R$") || cardText.length > 1800) return null;
 
           let pickedTitle = "";
           for (const sel of titleSelectors) {
@@ -491,19 +455,38 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
               attrTexts.push(val);
             }
           };
+          pushAttr(card.getAttribute("aria-label")?.replace(/^Produto:\s*/i, ""));
           pushAttr(anchor.getAttribute("title"));
           pushAttr(anchor.getAttribute("aria-label"));
           for (const img of card.querySelectorAll("img[alt]")) {
             pushAttr(img.getAttribute("alt"));
           }
 
-          cards.push({
+          return {
             cardText,
             pickedTitle,
             anchorText: spacedText(anchor),
             attrTexts,
             href: anchor.getAttribute("href") || "",
-          });
+          };
+        };
+
+        const cards = [];
+        for (const el of candidateEls) {
+          const isExplicitCard = el.tagName === "ARTICLE" || el.tagName === "A";
+          const extracted = extractCard(el, !isExplicitCard);
+          if (extracted) cards.push(extracted);
+        }
+
+        // 2. Fallback genérico O(N) somente se seletores estruturados não encontrarem cards
+        if (cards.length < 2) {
+          for (const el of document.querySelectorAll("li, [class*='product' i], [class*='card' i], a[href]")) {
+            if (seenCards.has(el) || el.closest("header, nav, footer")) continue;
+            seenCards.add(el);
+            const extracted = extractCard(el, true);
+            if (extracted) cards.push(extracted);
+            if (cards.length >= 80) break;
+          }
         }
 
         return { jsonTexts, cards };
@@ -517,23 +500,39 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
   }
 }
 
-async function waitForSearchResultsInTab(tabId, store, query) {
-  const deadline = Date.now() + 10000;
-  let last = [];
+async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
+  const deadline = Date.now() + 7500;
+  const accumulated = new Map();
+  const mergeProducts = (items) => {
+    for (const item of items || []) {
+      const key = `${item.name.toLowerCase()}|${item.price}|${item.url}`;
+      if (!accumulated.has(key)) accumulated.set(key, item);
+    }
+    return [...accumulated.values()];
+  };
+
   let attempt = 0;
+  let stableQueryPolls = 0;
   while (Date.now() < deadline) {
     const scrollOffset = attempt === 1 ? 650 : attempt === 2 ? 1300 : 0;
     attempt += 1;
-    last = await readExtractedProductsFromTab(tabId, store.baseUrl, scrollOffset);
-    if (hasQueryMatch(last, query)) {
-      await sleep(700);
-      last = await readExtractedProductsFromTab(tabId, store.baseUrl, 900);
-      await sleep(350);
-      return readExtractedProductsFromTab(tabId, store.baseUrl, 0);
+    const latest = await readExtractedProductsFromTab(tabId, store.baseUrl, scrollOffset);
+    const all = mergeProducts(latest);
+
+    if (spec && all.some((p) => matchesBrowserProduct(p, spec))) {
+      // Breve leitura complementar para capturar eventuais cards mais baratos logo abaixo
+      await sleep(250);
+      return mergeProducts(await readExtractedProductsFromTab(tabId, store.baseUrl, 700));
     }
-    await sleep(600);
+    if (hasQueryMatch(all, query)) {
+      stableQueryPolls += 1;
+      if (stableQueryPolls >= 2 && attempt >= 3) {
+        return all;
+      }
+    }
+    await sleep(300);
   }
-  return last;
+  return [...accumulated.values()];
 }
 
 async function submitSearchViaInputInTab(tabId, store, query) {
@@ -615,37 +614,57 @@ async function submitSearchViaInputInTab(tabId, store, query) {
   return waitForSearchResultsInTab(tabId, store, query);
 }
 
+function buildBrowserTerms(spec) {
+  const terms = [];
+  if (spec.browserQuery) {
+    terms.push(spec.browserQuery);
+    if (spec.browserQuery.includes(",")) {
+      terms.push(spec.browserQuery.replace(/,/g, "."));
+    }
+  }
+  const is1000Mg =
+    /\b1000\s*mg\b/i.test(`${spec.label || ""} ${spec.dosageMg || ""}`) ||
+    String(spec.dosageMg || "").trim() === "1000";
+  if (is1000Mg && spec.query) {
+    terms.push(`${spec.query} 1g`);
+  }
+  if (spec.query && !terms.includes(spec.query)) {
+    terms.push(spec.query);
+  }
+  return [...new Set(terms.filter(Boolean))];
+}
+
 async function queryBrowserStoreInTab(store, medications) {
-  const tab = await chrome.tabs.create({ url: store.baseUrl, active: false });
+  const firstTerms = medications.length > 0 ? buildBrowserTerms(medications[0]) : [];
+  const initialUrl =
+    firstTerms.length > 0
+      ? store.searchTemplate.replace("{query}", encodeSearchTerm(firstTerms[0]))
+      : store.baseUrl;
+  const tab = await chrome.tabs.create({ url: initialUrl, active: false });
   const quotes = {};
   const pageCache = new Map();
   let preferInputSearch = false;
+  let initialConsumed = false;
 
   try {
-    await waitForInitialTabLoad(tab.id, 14000);
+    await waitForInitialTabLoad(tab.id, 9000);
     for (const spec of medications) {
-      setStatus(`Consultando ${spec.label} em ${store.name} (sessão do Chrome)...`);
-      const terms = [];
-      if (spec.browserQuery) {
-        terms.push(spec.browserQuery);
-        if (spec.browserQuery.includes(",")) {
-          terms.push(spec.browserQuery.replace(/,/g, "."));
-        }
-      }
-      if (spec.query && !terms.includes(spec.query)) {
-        terms.push(spec.query);
-      }
+      const terms = buildBrowserTerms(spec);
 
       let matched = [];
       for (const term of terms) {
         if (!pageCache.has(term)) {
           let extracted = [];
           if (!preferInputSearch) {
-            const url = store.searchTemplate.replace("{query}", encodeSearchTerm(term));
-            await navigateAndWaitReady(tab.id, url, 14000);
-            extracted = await waitForSearchResultsInTab(tab.id, store, term);
+            if (!initialConsumed && term === firstTerms[0]) {
+              initialConsumed = true;
+            } else {
+              const url = store.searchTemplate.replace("{query}", encodeSearchTerm(term));
+              await navigateAndWaitReady(tab.id, url, 9000);
+            }
+            extracted = await waitForSearchResultsInTab(tab.id, store, term, spec);
           }
-          if (!hasQueryMatch(extracted, term)) {
+          if (extracted.length === 0) {
             const viaInput = await submitSearchViaInputInTab(tab.id, store, term);
             if (hasQueryMatch(viaInput, term)) {
               extracted = viaInput;
@@ -676,6 +695,26 @@ async function queryBrowserStoreInTab(store, medications) {
     await chrome.tabs.remove(tab.id).catch(() => {});
   }
   return quotes;
+}
+
+async function runBrowserStoresInParallel(stores, medications, quotesByStore, warnings, maxTabs = 3) {
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < stores.length) {
+      const idx = cursor;
+      cursor += 1;
+      const bStore = stores[idx];
+      try {
+        quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, medications);
+      } catch (err) {
+        warnings.push(`${bStore.name}: ${err.message}`);
+        quotesByStore[bStore.name] = {};
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(maxTabs, stores.length) }, () => worker())
+  );
 }
 
 let audioCtx = null;
@@ -767,31 +806,29 @@ async function runComparison() {
   const warnings = [];
 
   try {
-    if (activeVtex.length > 0) {
-      setStatus(`Consultando ${activeVtex.map((s) => s.name).join(", ")}...`);
-      const vtexResults = await Promise.all(
-        activeVtex.map(async (store) => {
-          try {
-            return [store.name, await findCheapestInVtexStore(store, activeMeds, cep)];
-          } catch (err) {
-            warnings.push(`${store.name}: ${err.message}`);
-            return [store.name, {}];
-          }
-        })
-      );
-      for (const [name, storeQuotes] of vtexResults) {
-        quotesByStore[name] = storeQuotes;
-      }
-    }
+    const allNames = [...activeVtex, ...activeBrowser].map((s) => s.name).join(", ");
+    setStatus(`Consultando em paralelo: ${allNames}...`);
 
-    for (const bStore of activeBrowser) {
-      try {
-        quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, activeMeds);
-      } catch (err) {
-        warnings.push(`${bStore.name}: ${err.message}`);
-        quotesByStore[bStore.name] = {};
-      }
-    }
+    const vtexTask =
+      activeVtex.length > 0
+        ? Promise.all(
+            activeVtex.map(async (store) => {
+              try {
+                quotesByStore[store.name] = await findCheapestInVtexStore(store, activeMeds, cep);
+              } catch (err) {
+                warnings.push(`${store.name}: ${err.message}`);
+                quotesByStore[store.name] = {};
+              }
+            })
+          )
+        : Promise.resolve();
+
+    const browserTask =
+      activeBrowser.length > 0
+        ? runBrowserStoresInParallel(activeBrowser, activeMeds, quotesByStore, warnings, 3)
+        : Promise.resolve();
+
+    await Promise.all([vtexTask, browserTask]);
 
     state.lastResult = {
       cep,

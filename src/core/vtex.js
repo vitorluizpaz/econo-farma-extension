@@ -35,8 +35,9 @@ export async function fetchRegionalSellers(store, cep, fetchImpl = fetch) {
   return [];
 }
 
-const MAX_SIMULATED_SKUS = 10;
-const SIMULATION_CONCURRENCY = 4;
+const MAX_SIMULATED_SKUS = 8;
+const SIMULATION_CONCURRENCY = 8;
+const ACTIVE_INGREDIENT_KEY_RE = /princ[ií]pio\s*ativo|subst[aâ]ncia/i;
 
 async function runWithConcurrency(items, limit, worker) {
   const out = new Array(items.length);
@@ -78,8 +79,7 @@ export async function searchVtexProducts(store, query, fetchImpl = fetch) {
 }
 
 export async function simulateVtexSku(store, skuId, sellerIds, cep, fetchImpl = fetch) {
-  const isOnlyDefault = sellerIds.length === 1 && sellerIds[0] === "1";
-  const batches = isOnlyDefault ? [sellerIds] : [sellerIds, ["1"]];
+  const batches = sellerIds.includes("1") ? [sellerIds] : [sellerIds, ["1"]];
 
   for (const batch of batches) {
     try {
@@ -89,7 +89,7 @@ export async function simulateVtexSku(store, skuId, sellerIds, cep, fetchImpl = 
           Accept: "application/json",
           "Content-Type": "application/json",
         },
-        signal: makeTimeoutSignal(10000),
+        signal: makeTimeoutSignal(6500),
         body: JSON.stringify({
           items: batch.map((seller) => ({ id: skuId, quantity: 1, seller })),
           postalCode: cep,
@@ -138,105 +138,157 @@ function buildProductMatchText(product) {
   if (brand && !pname.toLowerCase().includes(brand.toLowerCase())) {
     parts.push(brand);
   }
-  const activeField =
-    product?.["Princípio ativo"] ||
-    product?.["Princípio Ativo"] ||
-    product?.["Principio Ativo"] ||
-    product?.["Substância Ativa"];
-  if (Array.isArray(activeField) && activeField.length > 0) {
-    parts.push(activeField.map((v) => String(v || "").trim()).filter(Boolean).join(" + "));
-  } else if (typeof activeField === "string" && activeField.trim()) {
-    parts.push(activeField.trim());
+  if (product && typeof product === "object") {
+    for (const [key, val] of Object.entries(product)) {
+      if (!ACTIVE_INGREDIENT_KEY_RE.test(key) || val == null) continue;
+      const rawValues = Array.isArray(val) ? val : [val];
+      const cleaned = rawValues
+        .map((v) => String(v || "").replace(/\s*;\s*/g, " + ").trim())
+        .filter(Boolean)
+        .join(" + ");
+      if (cleaned) {
+        parts.push(cleaned);
+        break;
+      }
+    }
   }
   return parts.join(" ");
 }
 
+function getPrimaryVtexQuery(spec) {
+  return String(spec?.browserQuery || spec?.query || "").trim();
+}
+
+function getFallbackVtexQueries(spec, primaryQuery) {
+  const fallbacks = [];
+  const baseQuery = String(spec?.query || "").trim();
+  const is1000Mg =
+    /\b1000\s*mg\b/i.test(`${spec?.label || ""} ${spec?.dosageMg || ""}`) ||
+    String(spec?.dosageMg || "").trim() === "1000";
+  if (is1000Mg && baseQuery) {
+    fallbacks.push(`${baseQuery} 1g`);
+  }
+  if (baseQuery && baseQuery !== primaryQuery) {
+    fallbacks.push(baseQuery);
+  }
+  return [...new Set(fallbacks.filter((q) => q && q !== primaryQuery))];
+}
+
+function collectMatchingCandidates(products, spec) {
+  const candidates = [];
+  const seenSkuIds = new Set();
+  for (const product of products || []) {
+    const pname = String(product.productName || "");
+    const matchText = buildProductMatchText(product);
+    if (!matchesSpec(matchText, spec)) continue;
+
+    const items = Array.isArray(product.items) ? product.items : [];
+    for (const skuItem of items) {
+      const skuId = String(skuItem?.itemId || "");
+      if (!skuId || seenSkuIds.has(skuId)) continue;
+      seenSkuIds.add(skuId);
+      const catalogOffers = extractCatalogOffers(skuItem);
+      const minCatalogPrice =
+        catalogOffers.length > 0
+          ? catalogOffers.reduce((m, c) => (c.price < m ? c.price : m), Infinity)
+          : Infinity;
+      candidates.push({
+        product,
+        pname,
+        skuItem,
+        skuId,
+        catalogOffers,
+        minCatalogPrice,
+      });
+    }
+  }
+  return candidates;
+}
+
 export async function findCheapestInVtexStore(store, medications, rawCep, fetchImpl = fetch) {
   const cep = normalizeCep(rawCep);
-  const regionalSellers = await fetchRegionalSellers(store, cep, fetchImpl);
-  const sellerIds = ["1", ...regionalSellers.slice(0, 6).filter((s) => s !== "1")];
   const catalogCache = new Map();
-  const uniqueQueries = [...new Set(medications.map((m) => m.query).filter(Boolean))];
   let searchErrors = 0;
 
-  await runWithConcurrency(uniqueQueries, 4, async (query) => {
+  const fetchQueryCached = async (query) => {
+    if (catalogCache.has(query)) return catalogCache.get(query);
     try {
-      catalogCache.set(query, await searchVtexProducts(store, query, fetchImpl));
+      const items = await searchVtexProducts(store, query, fetchImpl);
+      catalogCache.set(query, items);
+      return items;
     } catch {
       searchErrors += 1;
       catalogCache.set(query, []);
+      return [];
     }
-  });
+  };
 
-  if (uniqueQueries.length > 0 && searchErrors === uniqueQueries.length) {
+  const primaryQueries = [...new Set(medications.map(getPrimaryVtexQuery).filter(Boolean))];
+  const [regionalSellers] = await Promise.all([
+    fetchRegionalSellers(store, cep, fetchImpl),
+    runWithConcurrency(primaryQueries, 5, fetchQueryCached),
+  ]);
+
+  if (primaryQueries.length > 0 && searchErrors === primaryQueries.length) {
     throw new Error(`Falha ao consultar catálogo VTEX em ${store.name}`);
   }
 
+  const sellerIds = ["1", ...regionalSellers.slice(0, 5).filter((s) => s !== "1")];
   const results = {};
 
-  for (const spec of medications) {
-    const candidates = [];
-    for (const product of catalogCache.get(spec.query) || []) {
-      const pname = String(product.productName || "");
-      const matchText = buildProductMatchText(product);
+  await runWithConcurrency(medications, 4, async (spec) => {
+    const simulateBest = async (candidates) => {
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => a.minCatalogPrice - b.minCatalogPrice);
+      const toSimulate = candidates.slice(0, MAX_SIMULATED_SKUS);
 
-      if (!matchesSpec(matchText, spec)) continue;
+      const simulatedQuotes = await runWithConcurrency(
+        toSimulate,
+        SIMULATION_CONCURRENCY,
+        async (cand) => {
+          let offers = await simulateVtexSku(store, cand.skuId, sellerIds, cep, fetchImpl);
+          if (offers.length === 0) {
+            offers = cand.catalogOffers;
+          }
+          if (offers.length === 0) return null;
 
-      const items = Array.isArray(product.items) ? product.items : [];
-      for (const skuItem of items) {
-        const skuId = String(skuItem?.itemId || "");
-        if (!skuId) continue;
-        const catalogOffers = extractCatalogOffers(skuItem);
-        const minCatalogPrice =
-          catalogOffers.length > 0
-            ? catalogOffers.reduce((m, c) => (c.price < m ? c.price : m), Infinity)
-            : Infinity;
-        candidates.push({
-          product,
-          pname,
-          skuItem,
-          skuId,
-          catalogOffers,
-          minCatalogPrice,
-        });
-      }
-    }
-
-    candidates.sort((a, b) => a.minCatalogPrice - b.minCatalogPrice);
-    const toSimulate = candidates.slice(0, MAX_SIMULATED_SKUS);
-
-    const simulatedQuotes = await runWithConcurrency(
-      toSimulate,
-      SIMULATION_CONCURRENCY,
-      async (cand) => {
-        let offers = await simulateVtexSku(store, cand.skuId, sellerIds, cep, fetchImpl);
-        if (offers.length === 0) {
-          offers = cand.catalogOffers;
+          const minOffer = offers.reduce((min, cur) => (cur.price < min.price ? cur : min));
+          const rawLink =
+            cand.product.link || (cand.product.linkText ? `/${cand.product.linkText}/p` : "");
+          return {
+            store: store.name,
+            medicationKey: spec.key,
+            productName: cand.pname.replace(/\s+/g, " ").trim(),
+            price: minOffer.price,
+            seller: minOffer.seller,
+            url: toAbsUrl(store.baseUrl, rawLink),
+          };
         }
-        if (offers.length === 0) return null;
+      );
 
-        const minOffer = offers.reduce((min, cur) => (cur.price < min.price ? cur : min));
-        const rawLink =
-          cand.product.link || (cand.product.linkText ? `/${cand.product.linkText}/p` : "");
-        return {
-          store: store.name,
-          medicationKey: spec.key,
-          productName: cand.pname.replace(/\s+/g, " ").trim(),
-          price: minOffer.price,
-          seller: minOffer.seller,
-          url: toAbsUrl(store.baseUrl, rawLink),
-        };
-      }
+      return simulatedQuotes
+        .filter(Boolean)
+        .reduce((best, cur) => (!best || cur.price < best.price ? cur : best), null);
+    };
+
+    const primaryQuery = getPrimaryVtexQuery(spec);
+    let bestQuote = await simulateBest(
+      collectMatchingCandidates(catalogCache.get(primaryQuery) || [], spec)
     );
 
-    const bestQuote = simulatedQuotes
-      .filter(Boolean)
-      .reduce((best, cur) => (!best || cur.price < best.price ? cur : best), null);
+    if (!bestQuote) {
+      const fallbacks = getFallbackVtexQueries(spec, primaryQuery);
+      for (const fbQuery of fallbacks) {
+        const fbProducts = await fetchQueryCached(fbQuery);
+        bestQuote = await simulateBest(collectMatchingCandidates(fbProducts, spec));
+        if (bestQuote) break;
+      }
+    }
 
     if (bestQuote) {
       results[spec.key] = bestQuote;
     }
-  }
+  });
 
   return results;
 }

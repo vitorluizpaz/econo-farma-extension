@@ -89,9 +89,13 @@ export function extractDosageValues(text) {
   return values;
 }
 
+const PROMO_PLUS_RE =
+  /\b(?:leve|compre|ganhe|economize)\s*\+\s*(?:pague|leve|barato|menos|desconto)?\b/gi;
+
 function isCombinationProductText(text) {
-  if (/\s\+\s|\+(?=\s*[a-z])/i.test(text)) return true;
-  if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)?\s*[+/]\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)\b/i.test(text)) {
+  const cleaned = String(text || "").replace(PROMO_PLUS_RE, " ");
+  if (/\s\+\s|\+(?=\s*[a-z])/i.test(cleaned)) return true;
+  if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)?\s*[+/]\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)\b/i.test(cleaned)) {
     return true;
   }
   return false;
