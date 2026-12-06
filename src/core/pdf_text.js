@@ -122,9 +122,10 @@ async function inflateBytes(compressed) {
     try {
       const ds = new DecompressionStream(format);
       const writer = ds.writable.getWriter();
-      writer.write(compressed);
-      writer.close();
+      const writePromise = writer.write(compressed).catch(() => {});
+      const closePromise = writer.close().catch(() => {});
       const buf = await new Response(ds.readable).arrayBuffer();
+      await Promise.all([writePromise, closePromise]);
       return new Uint8Array(buf);
     } catch {
       // Tenta outro formato
