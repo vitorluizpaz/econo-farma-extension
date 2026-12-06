@@ -255,22 +255,26 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function waitForTabReady(tabId, timeoutMs = 15000) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(onUpdated);
+async function navigateAndWaitReady(tabId, url, timeoutMs = 12000) {
+  let done = false;
+  let listener;
+  let timer;
+  const waiter = new Promise((resolve) => {
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
       resolve();
-    }, timeoutMs);
-
-    function onUpdated(id, info) {
-      if (id === tabId && info.status === "complete") {
-        clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(onUpdated);
-        resolve();
-      }
-    }
-    chrome.tabs.onUpdated.addListener(onUpdated);
+    };
+    timer = setTimeout(finish, timeoutMs);
+    listener = (id, info) => {
+      if (id === tabId && info.status === "complete") finish();
+    };
+    chrome.tabs.onUpdated.addListener(listener);
   });
+  await chrome.tabs.update(tabId, { url });
+  await waiter;
 }
 
 async function readExtractedProductsFromTab(tabId, baseUrl) {
@@ -299,9 +303,7 @@ async function waitForSearchResultsInTab(tabId, store, query) {
 }
 
 async function submitSearchViaInputInTab(tabId, store, query) {
-  const navPromise = waitForTabReady(tabId, 12000);
-  await chrome.tabs.update(tabId, { url: store.baseUrl });
-  await navPromise;
+  await navigateAndWaitReady(tabId, store.baseUrl, 12000);
   await sleep(1400);
 
   const submitted = await chrome.scripting.executeScript({
@@ -370,13 +372,13 @@ async function submitSearchViaInputInTab(tabId, store, query) {
 }
 
 async function queryBrowserStoreInTab(store, medications) {
-  const tab = await chrome.tabs.create({ url: store.baseUrl, active: false });
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   const quotes = {};
   const pageCache = new Map();
   let useInputOnly = false;
 
   try {
-    await waitForTabReady(tab.id, 12000);
+    await navigateAndWaitReady(tab.id, store.baseUrl, 12000);
     for (const spec of medications) {
       setStatus(`Consultando ${spec.label} em ${store.name} (sessão do Chrome)...`);
       const terms = [];
@@ -389,9 +391,7 @@ async function queryBrowserStoreInTab(store, medications) {
           let extracted = [];
           if (!useInputOnly) {
             const url = store.searchTemplate.replace("{query}", encodeURIComponent(term));
-            const ready = waitForTabReady(tab.id, 12000);
-            await chrome.tabs.update(tab.id, { url });
-            await ready;
+            await navigateAndWaitReady(tab.id, url, 12000);
             extracted = await waitForSearchResultsInTab(tab.id, store, term);
           }
           if (!hasQueryMatch(extracted, term)) {

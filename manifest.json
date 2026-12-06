@@ -10,12 +10,12 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://www.drogariacatarinense.com.br/*",
-    "https://www.precopopular.com.br/*",
-    "https://www.saojoaofarmacias.com.br/*",
-    "https://www.paguemenos.com.br/*",
-    "https://www.panvel.com/*",
-    "https://www.drogaraia.com.br/*"
+    "https://*.drogariacatarinense.com.br/*",
+    "https://*.precopopular.com.br/*",
+    "https://*.saojoaofarmacias.com.br/*",
+    "https://*.paguemenos.com.br/*",
+    "https://*.panvel.com/*",
+    "https://*.drogaraia.com.br/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js",
