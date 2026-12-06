@@ -11,10 +11,19 @@ function toAbsUrl(baseUrl, rawLink) {
   }
 }
 
+function makeTimeoutSignal(ms = 12000) {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 export async function fetchRegionalSellers(store, cep, fetchImpl = fetch) {
   try {
     const url = `${store.baseUrl}/api/checkout/pub/regions?country=BRA&postalCode=${encodeURIComponent(cep)}`;
-    const resp = await fetchImpl(url, { headers: { Accept: "application/json" } });
+    const resp = await fetchImpl(url, {
+      headers: { Accept: "application/json" },
+      signal: makeTimeoutSignal(10000),
+    });
     if (!resp.ok) return [];
     const payload = await resp.json();
     if (Array.isArray(payload) && payload.length > 0 && Array.isArray(payload[0].sellers)) {
@@ -28,7 +37,10 @@ export async function fetchRegionalSellers(store, cep, fetchImpl = fetch) {
 
 export async function searchVtexProducts(store, query, fetchImpl = fetch) {
   const url = `${store.baseUrl}/api/catalog_system/pub/products/search?ft=${encodeURIComponent(query)}&_from=0&_to=49`;
-  const resp = await fetchImpl(url, { headers: { Accept: "application/json" } });
+  const resp = await fetchImpl(url, {
+    headers: { Accept: "application/json" },
+    signal: makeTimeoutSignal(12000),
+  });
   if (resp.status !== 200 && resp.status !== 206) {
     throw new Error(`VTEX HTTP ${resp.status} em ${store.name}`);
   }
@@ -48,6 +60,7 @@ export async function simulateVtexSku(store, skuId, sellerIds, cep, fetchImpl = 
           Accept: "application/json",
           "Content-Type": "application/json",
         },
+        signal: makeTimeoutSignal(10000),
         body: JSON.stringify({
           items: batch.map((seller) => ({ id: skuId, quantity: 1, seller })),
           postalCode: cep,

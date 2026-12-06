@@ -154,7 +154,26 @@ function getSpacedText(el) {
   return String(el.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+function collectAttributeContext(card, anchor) {
+  const seen = new Set();
+  const extra = [];
+  const pushVal = (raw) => {
+    const val = String(raw || "").replace(/\s+/g, " ").trim();
+    if (val.length >= 6 && val.length <= 180 && !seen.has(val.toLowerCase())) {
+      seen.add(val.toLowerCase());
+      extra.push(val);
+    }
+  };
+  pushVal(anchor.getAttribute("title"));
+  pushVal(anchor.getAttribute("aria-label"));
+  for (const img of card.querySelectorAll("img[alt]")) {
+    pushVal(img.getAttribute("alt"));
+  }
+  return extra;
+}
+
 function pickCardTitle(card, anchor) {
+  let picked = "";
   const titleSelectors = [
     "h2",
     "h3",
@@ -168,18 +187,25 @@ function pickCardTitle(card, anchor) {
     const el = card.querySelector(selector);
     if (el) {
       const txt = stripPriceNoise(getSpacedText(el));
-      if (txt.length >= 4) return txt;
+      if (txt.length >= 4) {
+        picked = txt;
+        break;
+      }
     }
   }
-  for (const attr of ["title", "aria-label"]) {
-    const val = (anchor.getAttribute(attr) || "").trim();
-    if (val.length >= 4) return val.replace(/\s+/g, " ");
+
+  const attrTexts = collectAttributeContext(card, anchor);
+  if (picked) {
+    const firstWord = picked.split(/\s+/)[0].toLowerCase();
+    const richer = attrTexts.find(
+      (t) =>
+        t.length > picked.length + 4 &&
+        (picked.endsWith("...") || picked.endsWith("…") || t.toLowerCase().includes(firstWord))
+    );
+    return richer || picked;
   }
-  const imgs = card.querySelectorAll("img[alt]");
-  for (const img of imgs) {
-    const alt = (img.getAttribute("alt") || "").trim();
-    if (alt.length >= 6) return alt.replace(/\s+/g, " ");
-  }
+
+  if (attrTexts.length > 0) return attrTexts[0];
   return stripPriceNoise(getSpacedText(anchor));
 }
 
@@ -317,11 +343,15 @@ export function extractProductsFromDocument(doc, baseUrl) {
     if (!title || title.length < 4) continue;
 
     const href = anchor.getAttribute("href") || "";
+    const baseContext = stripPriceNoise(cardText);
+    const attrContext = collectAttributeContext(card, anchor)
+      .filter((t) => !baseContext.toLowerCase().includes(t.toLowerCase()))
+      .join(" ");
     products.push({
       name: title,
       price: Math.min(...prices),
       url: resolveUrl(baseUrl, href),
-      context: stripPriceNoise(cardText),
+      context: attrContext ? `${baseContext} ${attrContext}`.trim() : baseContext,
     });
   }
 

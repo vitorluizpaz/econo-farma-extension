@@ -321,6 +321,72 @@ test("getSpacedText e JSON brand permitem casar cards fragmentados da Droga Raia
   );
   assert.equal(jsonProducts.length, 1);
   assert.ok(matchesBrowserProduct(jsonProducts[0], byKey.pregabalina_150_30));
+
+  // Título truncado em <h2>, mas completo em img[alt]
+  const truncatedH2 = {
+    nodeType: 1,
+    tagName: "H2",
+    childNodes: [{ nodeType: 3, nodeValue: "Pregabalina 150mg..." }],
+    children: [],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "Pregabalina 150mg...",
+  };
+  const imgFull = {
+    nodeType: 1,
+    tagName: "IMG",
+    childNodes: [],
+    children: [],
+    getAttribute: (n) =>
+      n === "alt" ? "Pregabalina 150mg Com 30 Cápsulas Duras Genérico Medley" : null,
+    textContent: "",
+  };
+  const anchorTrunc = {
+    nodeType: 1,
+    tagName: "A",
+    childNodes: [truncatedH2, { nodeType: 3, nodeValue: "R$ 61,50" }],
+    children: [truncatedH2],
+    getAttribute: (n) => (n === "href" ? "/pregabalina-medley.html" : null),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "Pregabalina 150mg... R$ 61,50",
+  };
+  const truncCard = {
+    nodeType: 1,
+    tagName: "ARTICLE",
+    childNodes: [imgFull, anchorTrunc],
+    children: [imgFull, anchorTrunc],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector(sel) {
+      if (sel === "a[href]") return anchorTrunc;
+      if (sel === "h2") return truncatedH2;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "a[href]") return [anchorTrunc];
+      if (sel === "img[alt]") return [imgFull];
+      if (sel === "h2" || sel.includes("h2")) return [truncatedH2];
+      return [];
+    },
+    textContent: "Pregabalina 150mg... R$ 61,50",
+  };
+  const truncDoc = {
+    querySelectorAll(sel) {
+      if (sel.includes("script")) return [];
+      return [truncCard];
+    },
+  };
+  const truncProducts = extractProductsFromDocument(truncDoc, "https://www.drogaraia.com.br");
+  assert.equal(truncProducts.length, 1);
+  assert.equal(
+    truncProducts[0].name,
+    "Pregabalina 150mg Com 30 Cápsulas Duras Genérico Medley"
+  );
+  assert.ok(matchesBrowserProduct(truncProducts[0], byKey.pregabalina_150_30));
 });
 
 test("findCheapestInVtexStore considera campo brand e simulação regional", async () => {

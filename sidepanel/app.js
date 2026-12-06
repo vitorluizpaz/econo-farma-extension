@@ -67,13 +67,15 @@ function setStatus(message, isError = false) {
   els.statusBox.classList.remove("is-hidden");
 }
 
-async function saveState() {
-  await chrome.storage.local.set({
-    cep: state.cep,
-    medications: state.medications,
-    enabledStores: state.enabledStores,
-    lastResult: state.lastResult,
-  });
+function saveState() {
+  return chrome.storage.local
+    .set({
+      cep: state.cep,
+      medications: state.medications,
+      enabledStores: state.enabledStores,
+      lastResult: state.lastResult,
+    })
+    .catch(() => {});
 }
 
 function renderStores() {
@@ -259,11 +261,20 @@ function encodeSearchTerm(term) {
   return encodeURIComponent(String(term || "").trim()).replace(/%20/g, "+");
 }
 
-async function navigateAndWaitReady(tabId, url, timeoutMs = 14000) {
+async function waitForInitialTabLoad(tabId, timeoutMs = 14000) {
+  try {
+    const info = await chrome.tabs.get(tabId);
+    if (info?.status === "complete" && info.url && !info.url.startsWith("about:blank")) {
+      return;
+    }
+  } catch {
+    return;
+  }
+
   let done = false;
   let listener;
   let timer;
-  const waiter = new Promise((resolve) => {
+  await new Promise((resolve) => {
     const finish = () => {
       if (done) return;
       done = true;
@@ -281,17 +292,41 @@ async function navigateAndWaitReady(tabId, url, timeoutMs = 14000) {
     };
     chrome.tabs.onUpdated.addListener(listener);
   });
+}
+
+async function navigateAndWaitReady(tabId, url, timeoutMs = 14000) {
+  let done = false;
+  let listener;
+  let timer;
+  const finish = (resolve) => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(listener);
+    resolve();
+  };
+  const waiter = new Promise((resolve) => {
+    timer = setTimeout(() => finish(resolve), timeoutMs);
+    listener = (id, info, updatedTab) => {
+      if (id !== tabId || info.status !== "complete") return;
+      const curUrl = updatedTab?.url || "";
+      if (curUrl && !curUrl.startsWith("about:blank")) {
+        finish(resolve);
+      }
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+  });
   try {
     await chrome.tabs.update(tabId, { url });
   } catch {
-    chrome.tabs.onUpdated.removeListener(listener);
     clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(listener);
     return;
   }
   await waiter;
 }
 
-async function readExtractedProductsFromTab(tabId, baseUrl, shouldScroll = false) {
+async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
   try {
     const tabInfo = await chrome.tabs.get(tabId);
     const curUrl = tabInfo?.url || "";
@@ -300,10 +335,10 @@ async function readExtractedProductsFromTab(tabId, baseUrl, shouldScroll = false
     }
     const results = await chrome.scripting.executeScript({
       target: { tabId },
-      args: [shouldScroll],
-      func: (scrollDown) => {
-        if (scrollDown) {
-          window.scrollBy(0, 500);
+      args: [scrollY],
+      func: (targetScrollY) => {
+        if (targetScrollY > 0) {
+          window.scrollTo(0, targetScrollY);
         }
         return document.documentElement ? document.documentElement.outerHTML : "";
       },
@@ -320,13 +355,16 @@ async function readExtractedProductsFromTab(tabId, baseUrl, shouldScroll = false
 async function waitForSearchResultsInTab(tabId, store, query) {
   const deadline = Date.now() + 10000;
   let last = [];
-  let scrolled = false;
+  let attempt = 0;
   while (Date.now() < deadline) {
-    last = await readExtractedProductsFromTab(tabId, store.baseUrl, !scrolled);
-    scrolled = true;
+    const scrollOffset = attempt === 1 ? 650 : attempt === 2 ? 1300 : 0;
+    attempt += 1;
+    last = await readExtractedProductsFromTab(tabId, store.baseUrl, scrollOffset);
     if (hasQueryMatch(last, query)) {
-      await sleep(1000);
-      return readExtractedProductsFromTab(tabId, store.baseUrl, false);
+      await sleep(700);
+      last = await readExtractedProductsFromTab(tabId, store.baseUrl, 900);
+      await sleep(350);
+      return readExtractedProductsFromTab(tabId, store.baseUrl, 0);
     }
     await sleep(600);
   }
@@ -419,7 +457,7 @@ async function queryBrowserStoreInTab(store, medications) {
   let preferInputSearch = false;
 
   try {
-    await navigateAndWaitReady(tab.id, store.baseUrl, 14000);
+    await waitForInitialTabLoad(tab.id, 14000);
     for (const spec of medications) {
       setStatus(`Consultando ${spec.label} em ${store.name} (sessão do Chrome)...`);
       const terms = [];
@@ -584,10 +622,10 @@ function wireEvents() {
   });
 
   els.openPanvelBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: "https://www.panvel.com" });
+    chrome.tabs.create({ url: "https://www.panvel.com" }).catch(() => {});
   });
   els.openRaiaBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: "https://www.drogaraia.com.br" });
+    chrome.tabs.create({ url: "https://www.drogaraia.com.br" }).catch(() => {});
   });
 
   els.toggleAddBtn.addEventListener("click", () => {
@@ -632,7 +670,7 @@ function wireEvents() {
 
   els.compareBtn.addEventListener("click", runComparison);
   els.openReportBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL("report/report.html") });
+    chrome.tabs.create({ url: chrome.runtime.getURL("report/report.html") }).catch(() => {});
   });
   els.exportHtmlBtn.addEventListener("click", downloadComparisonHtml);
 }
@@ -655,4 +693,6 @@ async function init() {
   wireEvents();
 }
 
-init();
+init().catch((err) => {
+  setStatus(`Erro ao iniciar extensão: ${err.message}`, true);
+});
