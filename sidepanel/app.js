@@ -255,7 +255,11 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function navigateAndWaitReady(tabId, url, timeoutMs = 12000) {
+function encodeSearchTerm(term) {
+  return encodeURIComponent(String(term || "").trim()).replace(/%20/g, "+");
+}
+
+async function navigateAndWaitReady(tabId, url, timeoutMs = 14000) {
   let done = false;
   let listener;
   let timer;
@@ -268,135 +272,182 @@ async function navigateAndWaitReady(tabId, url, timeoutMs = 12000) {
       resolve();
     };
     timer = setTimeout(finish, timeoutMs);
-    listener = (id, info) => {
-      if (id === tabId && info.status === "complete") finish();
+    listener = (id, info, updatedTab) => {
+      if (id !== tabId || info.status !== "complete") return;
+      const curUrl = updatedTab?.url || "";
+      if (curUrl && !curUrl.startsWith("about:blank")) {
+        finish();
+      }
     };
     chrome.tabs.onUpdated.addListener(listener);
   });
-  await chrome.tabs.update(tabId, { url });
+  try {
+    await chrome.tabs.update(tabId, { url });
+  } catch {
+    chrome.tabs.onUpdated.removeListener(listener);
+    clearTimeout(timer);
+    return;
+  }
   await waiter;
 }
 
-async function readExtractedProductsFromTab(tabId, baseUrl) {
-  const results = await chrome.scripting.executeScript({
-    target: { tabId },
-    func: () => document.documentElement.outerHTML,
-  });
-  const html = results?.[0]?.result || "";
-  if (!html) return [];
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  return extractProductsFromDocument(doc, baseUrl);
+async function readExtractedProductsFromTab(tabId, baseUrl, shouldScroll = false) {
+  try {
+    const tabInfo = await chrome.tabs.get(tabId);
+    const curUrl = tabInfo?.url || "";
+    if (!curUrl || /^(about:|chrome:|chrome-error:|edge:|devtools:)/i.test(curUrl)) {
+      return [];
+    }
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [shouldScroll],
+      func: (scrollDown) => {
+        if (scrollDown) {
+          window.scrollBy(0, 500);
+        }
+        return document.documentElement ? document.documentElement.outerHTML : "";
+      },
+    });
+    const html = results?.[0]?.result || "";
+    if (!html) return [];
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return extractProductsFromDocument(doc, baseUrl);
+  } catch {
+    return [];
+  }
 }
 
 async function waitForSearchResultsInTab(tabId, store, query) {
-  const deadline = Date.now() + 9500;
+  const deadline = Date.now() + 10000;
   let last = [];
+  let scrolled = false;
   while (Date.now() < deadline) {
-    last = await readExtractedProductsFromTab(tabId, store.baseUrl);
+    last = await readExtractedProductsFromTab(tabId, store.baseUrl, !scrolled);
+    scrolled = true;
     if (hasQueryMatch(last, query)) {
-      await sleep(900);
-      return readExtractedProductsFromTab(tabId, store.baseUrl);
+      await sleep(1000);
+      return readExtractedProductsFromTab(tabId, store.baseUrl, false);
     }
-    await sleep(550);
+    await sleep(600);
   }
   return last;
 }
 
 async function submitSearchViaInputInTab(tabId, store, query) {
-  await navigateAndWaitReady(tabId, store.baseUrl, 12000);
+  await navigateAndWaitReady(tabId, store.baseUrl, 14000);
   await sleep(1400);
 
-  const submitted = await chrome.scripting.executeScript({
-    target: { tabId },
-    args: [query],
-    func: (searchText) => {
-      const selectors = [
-        "input[type='search']",
-        "input[name='w']",
-        "input[name='termoPesquisa']",
-        "input[name*='busca' i]",
-        "input[id*='search' i]",
-        "input[id*='busca' i]",
-        "input[placeholder*='busca' i]",
-        "input[placeholder*='procur' i]",
-        "input[placeholder*='pesquis' i]",
-        "input[placeholder*='medicament' i]",
-        "input[placeholder*='o que' i]",
-        "[role='search'] input",
-        "header input[type='text']",
-        "header input:not([type='hidden'])",
-      ];
+  try {
+    const submitted = await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [query],
+      func: (searchText) => {
+        const selectors = [
+          "input[type='search']",
+          "input[name='w']",
+          "input[name='termoPesquisa']",
+          "input[name*='busca' i]",
+          "input[id*='search' i]",
+          "input[id*='busca' i]",
+          "input[placeholder*='busca' i]",
+          "input[placeholder*='procur' i]",
+          "input[placeholder*='pesquis' i]",
+          "input[placeholder*='medicament' i]",
+          "input[placeholder*='o que' i]",
+          "[role='search'] input",
+          "header input[type='text']",
+          "header input:not([type='hidden'])",
+        ];
 
-      function visible(el) {
-        const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && !el.disabled;
-      }
+        function visible(el) {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && !el.disabled;
+        }
 
-      for (const sel of selectors) {
-        for (const field of document.querySelectorAll(sel)) {
-          if (!visible(field)) continue;
-          field.focus();
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-          if (setter) setter.call(field, searchText);
-          else field.value = searchText;
-          field.dispatchEvent(new Event("input", { bubbles: true }));
-          field.dispatchEvent(new Event("change", { bubbles: true }));
+        for (const sel of selectors) {
+          for (const field of document.querySelectorAll(sel)) {
+            if (!visible(field)) continue;
+            field.focus();
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+            if (setter) setter.call(field, searchText);
+            else field.value = searchText;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            field.dispatchEvent(new Event("change", { bubbles: true }));
 
-          const form = field.closest("form");
-          field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-          if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
+            field.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })
+            );
+            const form = field.closest("form");
+            if (form?.requestSubmit) {
+              form.requestSubmit();
+              return true;
+            }
 
-          const btnSelectors = [
-            "button[type='submit']",
-            "button[aria-label*='buscar' i]",
-            "button[aria-label*='pesquis' i]",
-            "[class*='search' i] button",
-          ];
-          for (const bsel of btnSelectors) {
-            for (const btn of document.querySelectorAll(bsel)) {
-              if (visible(btn)) {
-                btn.click();
-                return true;
+            const btnSelectors = [
+              "button[type='submit']",
+              "button[aria-label*='buscar' i]",
+              "button[aria-label*='pesquis' i]",
+              "button[data-testid*='search' i]",
+            ];
+            for (const bsel of btnSelectors) {
+              for (const btn of document.querySelectorAll(bsel)) {
+                if (visible(btn)) {
+                  btn.click();
+                  return true;
+                }
               }
             }
+            return true;
           }
-          return true;
         }
-      }
-      return false;
-    },
-  });
+        return false;
+      },
+    });
 
-  if (!submitted?.[0]?.result) return [];
+    if (!submitted?.[0]?.result) return [];
+  } catch {
+    return [];
+  }
+  await sleep(1000);
   return waitForSearchResultsInTab(tabId, store, query);
 }
 
 async function queryBrowserStoreInTab(store, medications) {
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const tab = await chrome.tabs.create({ url: store.baseUrl, active: false });
   const quotes = {};
   const pageCache = new Map();
-  let useInputOnly = false;
+  let preferInputSearch = false;
 
   try {
-    await navigateAndWaitReady(tab.id, store.baseUrl, 12000);
+    await navigateAndWaitReady(tab.id, store.baseUrl, 14000);
     for (const spec of medications) {
       setStatus(`Consultando ${spec.label} em ${store.name} (sessão do Chrome)...`);
       const terms = [];
-      if (spec.browserQuery) terms.push(spec.browserQuery);
-      if (spec.query && !terms.includes(spec.query)) terms.push(spec.query);
+      if (spec.browserQuery) {
+        terms.push(spec.browserQuery);
+        if (spec.browserQuery.includes(",")) {
+          terms.push(spec.browserQuery.replace(/,/g, "."));
+        }
+      }
+      if (spec.query && !terms.includes(spec.query)) {
+        terms.push(spec.query);
+      }
 
       let matched = [];
       for (const term of terms) {
         if (!pageCache.has(term)) {
           let extracted = [];
-          if (!useInputOnly) {
-            const url = store.searchTemplate.replace("{query}", encodeURIComponent(term));
-            await navigateAndWaitReady(tab.id, url, 12000);
+          if (!preferInputSearch) {
+            const url = store.searchTemplate.replace("{query}", encodeSearchTerm(term));
+            await navigateAndWaitReady(tab.id, url, 14000);
             extracted = await waitForSearchResultsInTab(tab.id, store, term);
           }
           if (!hasQueryMatch(extracted, term)) {
-            useInputOnly = true;
-            extracted = await submitSearchViaInputInTab(tab.id, store, term);
+            const viaInput = await submitSearchViaInputInTab(tab.id, store, term);
+            if (hasQueryMatch(viaInput, term)) {
+              extracted = viaInput;
+              preferInputSearch = true;
+            }
           }
           pageCache.set(term, extracted);
         }
@@ -450,12 +501,20 @@ async function runComparison() {
 
   els.compareBtn.disabled = true;
   const quotesByStore = {};
+  const warnings = [];
 
   try {
     if (activeVtex.length > 0) {
       setStatus(`Consultando ${activeVtex.map((s) => s.name).join(", ")}...`);
       const vtexResults = await Promise.all(
-        activeVtex.map(async (store) => [store.name, await findCheapestInVtexStore(store, activeMeds, cep)])
+        activeVtex.map(async (store) => {
+          try {
+            return [store.name, await findCheapestInVtexStore(store, activeMeds, cep)];
+          } catch (err) {
+            warnings.push(`${store.name}: ${err.message}`);
+            return [store.name, {}];
+          }
+        })
       );
       for (const [name, storeQuotes] of vtexResults) {
         quotesByStore[name] = storeQuotes;
@@ -463,7 +522,12 @@ async function runComparison() {
     }
 
     for (const bStore of activeBrowser) {
-      quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, activeMeds);
+      try {
+        quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, activeMeds);
+      } catch (err) {
+        warnings.push(`${bStore.name}: ${err.message}`);
+        quotesByStore[bStore.name] = {};
+      }
     }
 
     state.lastResult = {
@@ -474,7 +538,12 @@ async function runComparison() {
     };
     await saveState();
     renderResults(state.lastResult);
-    setStatus("Comparação concluída com sucesso!");
+    setStatus(
+      warnings.length > 0
+        ? `Comparação concluída com avisos: ${warnings.join(" | ")}`
+        : "Comparação concluída com sucesso!",
+      warnings.length > 0 && Object.values(quotesByStore).every((q) => Object.keys(q).length === 0)
+    );
   } catch (err) {
     setStatus(`Erro durante a consulta: ${err.message}`, true);
   } finally {

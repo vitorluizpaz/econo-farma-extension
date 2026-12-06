@@ -42,7 +42,19 @@ function coercePrice(value) {
 }
 
 function extractOfferPrice(node) {
-  for (const key of ["bestPrice", "priceTo", "sellingPrice", "lowPrice", "price", "value"]) {
+  for (const key of [
+    "bestPrice",
+    "priceTo",
+    "valueTo",
+    "sellingPrice",
+    "finalPrice",
+    "discountPrice",
+    "salePrice",
+    "offerPrice",
+    "lowPrice",
+    "price",
+    "value",
+  ]) {
     if (key in node) {
       const price = coercePrice(node[key]);
       if (price != null) return price;
@@ -85,11 +97,15 @@ export function extractProductsFromJson(payload, baseUrl) {
     const price = extractOfferPrice(node);
     const rawUrl = node.url || node.link || node.canonicalUrl || node.urlKey || "";
     if (typeof name === "string" && name.trim() && price != null) {
+      const extraContext = [node.brand, node.manufacturer, node.presentation, node.subtitle]
+        .filter((v) => typeof v === "string" && v.trim() && v.length <= 120)
+        .join(" ");
+      const cleanName = name.replace(/\s+/g, " ").trim();
       products.push({
-        name: name.replace(/\s+/g, " ").trim(),
+        name: cleanName,
         price,
         url: resolveUrl(baseUrl, rawUrl),
-        context: "",
+        context: extraContext ? `${cleanName} ${extraContext.replace(/\s+/g, " ").trim()}` : "",
       });
     }
     for (const child of Object.values(node)) {
@@ -116,6 +132,28 @@ function stripPriceNoise(text) {
     .trim();
 }
 
+function getSpacedText(el) {
+  if (!el) return "";
+  if (el.childNodes && el.childNodes.length > 0) {
+    const parts = [];
+    const walk = (node) => {
+      if (node.nodeType === 3) {
+        const t = String(node.nodeValue || "").trim();
+        if (t) parts.push(t);
+        return;
+      }
+      if (node.nodeType === 1) {
+        const tag = node.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return;
+        for (const child of node.childNodes || []) walk(child);
+      }
+    };
+    walk(el);
+    if (parts.length > 0) return parts.join(" ").replace(/\s+/g, " ").trim();
+  }
+  return String(el.textContent || "").replace(/\s+/g, " ").trim();
+}
+
 function pickCardTitle(card, anchor) {
   const titleSelectors = [
     "h2",
@@ -129,7 +167,7 @@ function pickCardTitle(card, anchor) {
   for (const selector of titleSelectors) {
     const el = card.querySelector(selector);
     if (el) {
-      const txt = stripPriceNoise(el.textContent || "");
+      const txt = stripPriceNoise(getSpacedText(el));
       if (txt.length >= 4) return txt;
     }
   }
@@ -142,7 +180,7 @@ function pickCardTitle(card, anchor) {
     const alt = (img.getAttribute("alt") || "").trim();
     if (alt.length >= 6) return alt.replace(/\s+/g, " ");
   }
-  return stripPriceNoise(anchor.textContent || "");
+  return stripPriceNoise(getSpacedText(anchor));
 }
 
 function hasDisjointPricedLinks(card) {
@@ -157,7 +195,10 @@ function hasDisjointPricedLinks(card) {
   let leafBlocks = 0;
   const candidates = card.querySelectorAll("article, li, div, section, a[href]");
   for (const cand of candidates) {
-    if (!(cand.textContent || "").includes("R$")) continue;
+    const candText = getSpacedText(cand);
+    if (!candText.includes("R$")) continue;
+    if (stripPriceNoise(candText).length < 12) continue;
+
     const ownHrefs = new Set();
     if (cand.tagName === "A") {
       const h = validProductHref(cand.getAttribute("href"));
@@ -172,7 +213,8 @@ function hasDisjointPricedLinks(card) {
 
     let hasSmaller = false;
     for (const desc of cand.querySelectorAll("article, li, div, section, a[href]")) {
-      if (!(desc.textContent || "").includes("R$")) continue;
+      const descText = getSpacedText(desc);
+      if (!descText.includes("R$") || stripPriceNoise(descText).length < 12) continue;
       if (desc.tagName === "A") {
         if (validProductHref(desc.getAttribute("href"))) {
           hasSmaller = true;
@@ -211,10 +253,14 @@ function directPriceChildrenCount(container) {
 }
 
 function isMultiProductWrapper(card) {
-  if (
-    card.querySelectorAll("article, li").length >= 2 ||
-    card.querySelectorAll("h2, h3").length >= 2
-  ) {
+  let pricedSemanticItems = 0;
+  for (const item of card.querySelectorAll("article, li")) {
+    if ((item.textContent || "").includes("R$") && item.querySelector("a[href]")) {
+      pricedSemanticItems += 1;
+      if (pricedSemanticItems >= 2) return true;
+    }
+  }
+  if (card.querySelectorAll("h2, h3").length >= 2) {
     return true;
   }
   if (directPriceChildrenCount(card) >= 2) return true;
@@ -258,8 +304,8 @@ export function extractProductsFromDocument(doc, baseUrl) {
 
   for (const card of doc.querySelectorAll("article, li, div, a[href]")) {
     if (card.closest("header, nav, footer")) continue;
-    const cardText = (card.textContent || "").replace(/\s+/g, " ").trim();
-    if (!cardText.includes("R$") || cardText.length > 1200) continue;
+    const cardText = getSpacedText(card);
+    if (!cardText.includes("R$") || cardText.length > 1800) continue;
 
     const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
     if (!anchor || isMultiProductWrapper(card)) continue;

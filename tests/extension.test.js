@@ -222,6 +222,107 @@ test("extractProductsFromDocument ignora header/nav e wrappers multi-produto", (
   );
 });
 
+test("getSpacedText e JSON brand permitem casar cards fragmentados da Droga Raia", () => {
+  const byKey = Object.fromEntries(createDefaultMedications().map((m) => [m.key, m]));
+
+  // Tags adjacentes sem espaços entre si: textContent concatenaria "75mg30", getSpacedText preserva espaços
+  const span1 = {
+    nodeType: 1,
+    tagName: "H2",
+    childNodes: [{ nodeType: 3, nodeValue: "Alenthus XR" }],
+    children: [],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "Alenthus XR",
+  };
+  const span2 = {
+    nodeType: 1,
+    tagName: "SPAN",
+    childNodes: [{ nodeType: 3, nodeValue: "75mg" }],
+    children: [],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "75mg",
+  };
+  const span3 = {
+    nodeType: 1,
+    tagName: "SPAN",
+    childNodes: [{ nodeType: 3, nodeValue: "30 Cápsulas" }],
+    children: [],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "30 Cápsulas",
+  };
+  const buyAnchor = {
+    nodeType: 1,
+    tagName: "A",
+    childNodes: [{ nodeType: 3, nodeValue: "R$ 99,90" }],
+    children: [],
+    getAttribute: (n) => (n === "href" ? "/alenthus-xr-75mg.html" : null),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    textContent: "R$ 99,90",
+  };
+  const raiaCard = {
+    nodeType: 1,
+    tagName: "ARTICLE",
+    childNodes: [span1, span2, span3, buyAnchor],
+    children: [span1, span2, span3, buyAnchor],
+    getAttribute: () => null,
+    closest: () => null,
+    querySelector(sel) {
+      if (sel === "a[href]") return buyAnchor;
+      if (sel === "h2") return span1;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "a[href]") return [buyAnchor];
+      if (sel === "h2" || sel.includes("h2")) return [span1];
+      return [];
+    },
+    textContent: "Alenthus XR75mg30 CápsulasR$ 99,90",
+  };
+
+  const fakeDoc = {
+    querySelectorAll(sel) {
+      if (sel.includes("script")) return [];
+      return [raiaCard];
+    },
+  };
+
+  const domProducts = extractProductsFromDocument(fakeDoc, "https://www.drogaraia.com.br");
+  assert.equal(domProducts.length, 1);
+  assert.ok(matchesBrowserProduct(domProducts[0], byKey.alenthus_xr_75_30));
+
+  // JSON-LD / __NEXT_DATA__ com valueTo e brand separado do título
+  const jsonProducts = extractProductsFromJson(
+    {
+      props: {
+        pageProps: {
+          products: [
+            {
+              name: "Pregabalina 150mg 30 Cápsulas Duras Genérico",
+              brand: "Medley",
+              valueTo: 61.9,
+              url: "/pregabalina-150mg-medley.html",
+            },
+          ],
+        },
+      },
+    },
+    "https://www.drogaraia.com.br"
+  );
+  assert.equal(jsonProducts.length, 1);
+  assert.ok(matchesBrowserProduct(jsonProducts[0], byKey.pregabalina_150_30));
+});
+
 test("findCheapestInVtexStore considera campo brand e simulação regional", async () => {
   const meds = createDefaultMedications().filter((m) => m.key === "pregabalina_150_30");
   const store = ALL_STORES[0];
