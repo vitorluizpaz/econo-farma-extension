@@ -238,7 +238,9 @@ function renderMedications() {
 }
 
 function renderResults(result) {
-  els.resultsCard.classList.toggle("is-hidden", !result);
+  const hasResult = Boolean(result);
+  els.openReportBtn.disabled = !hasResult;
+  els.exportPdfBtn.disabled = !hasResult;
 }
 
 function sleep(ms) {
@@ -802,6 +804,7 @@ async function runComparison() {
 
   ensureAudioContext();
   els.compareBtn.disabled = true;
+  renderResults(null);
   const quotesByStore = {};
   const warnings = [];
 
@@ -856,6 +859,7 @@ async function runComparison() {
 }
 
 function openReportTab(autoPrint = false) {
+  if (!state.lastResult) return;
   const path = autoPrint ? "report/report.html?autoprint=1" : "report/report.html";
   chrome.tabs.create({ url: chrome.runtime.getURL(path) }).catch(() => {});
 }
@@ -1117,7 +1121,6 @@ async function init() {
     "showAllStores",
     "medications",
     "enabledStores",
-    "lastResult",
   ]);
   if (stored.cep) state.cep = stored.cep;
   if (typeof stored.showAllStores === "boolean") state.showAllStores = stored.showAllStores;
@@ -1127,13 +1130,13 @@ async function init() {
   if (stored.enabledStores && typeof stored.enabledStores === "object") {
     state.enabledStores = { ...state.enabledStores, ...stored.enabledStores };
   }
-  if (stored.lastResult) state.lastResult = stored.lastResult;
+  state.lastResult = null;
 
   els.cepInput.value = formatCep(state.cep);
   els.showAllStoresCb.checked = state.showAllStores;
   renderStores();
   renderMedications();
-  renderResults(state.lastResult);
+  renderResults(null);
   wireEvents();
 }
 

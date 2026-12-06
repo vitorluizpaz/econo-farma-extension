@@ -415,8 +415,9 @@ body {
   font-size: 13px;
   cursor: pointer;
 }
-.btn-primary:hover { background: #115e59; }
-.btn-primary:disabled { opacity: 0.6; cursor: wait; }
+.btn-primary:hover:not(:disabled) { background: #115e59; }
+.btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+#compare-btn:disabled { cursor: wait; }
 .btn-sm { padding: 6px 12px; font-size: 12px; }
 .btn-full { width: 100%; }
 .btn-secondary {
@@ -429,7 +430,8 @@ body {
   font-size: 12px;
   cursor: pointer;
 }
-.btn-secondary:hover { background: #f1f5f9; }
+.btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+.btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 .run-bar { display: flex; flex-direction: column; gap: 8px; }
 .status-box {
   background: #0f172a;
