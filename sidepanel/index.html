@@ -43,8 +43,32 @@
       <div class="block-head">
         <span>Minha Receita (<strong id="med-count">0</strong> ativos)</span>
         <div class="head-actions">
+          <button id="toggle-rx-btn" type="button" class="btn-link">Receita QR/PDF</button>
           <button id="toggle-add-btn" type="button" class="btn-link">+ Adicionar</button>
           <button id="clear-meds-btn" type="button" class="btn-link btn-link--danger">Zerar</button>
+        </div>
+      </div>
+
+      <div id="rx-import-box" class="rx-box is-hidden">
+        <div class="rx-head">
+          <strong>Importar Receita Digital (PDF ou Imagem c/ QR Code)</strong>
+          <button id="close-rx-btn" type="button" class="del-btn" title="Fechar">×</button>
+        </div>
+        <label class="rx-drop">
+          <span>Selecionar PDF ou Imagem da Receita (Memed, CFM, etc.)</span>
+          <input id="rx-file-input" type="file" accept=".pdf,application/pdf,image/*">
+        </label>
+        <div id="rx-qr-box" class="rx-qr-box is-hidden"></div>
+        <div class="rx-text-wrap">
+          <textarea id="rx-text-input" rows="3" placeholder="Ou cole aqui o texto da receita digital para extrair automaticamente..."></textarea>
+          <button id="rx-parse-text-btn" type="button" class="btn-secondary btn-sm">Analisar texto</button>
+        </div>
+        <div id="rx-preview-box" class="rx-preview is-hidden">
+          <div id="rx-preview-list" class="rx-preview-list"></div>
+          <div class="rx-preview-actions">
+            <button id="rx-replace-btn" type="button" class="btn-primary btn-sm">Substituir receita</button>
+            <button id="rx-append-btn" type="button" class="btn-secondary btn-sm">Adicionar à receita</button>
+          </div>
         </div>
       </div>
 

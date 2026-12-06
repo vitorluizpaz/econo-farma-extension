@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 import {
   ALL_STORES,
@@ -22,6 +23,8 @@ import {
   matchesSpec,
   normalizeCep,
 } from "../src/core/matching.js";
+import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
+import { parsePrescriptionText } from "../src/core/prescription_parser.js";
 import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
 import { getStoresForCep, resolveCepRegion } from "../src/core/regions.js";
 import { summarizeQuotes } from "../src/core/summary.js";
@@ -51,6 +54,8 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
 
   const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
   assert.ok(sidepanelHtml.includes('id="clear-meds-btn"'));
+  assert.ok(sidepanelHtml.includes('id="toggle-rx-btn"'));
+  assert.ok(sidepanelHtml.includes('id="rx-file-input"'));
   assert.ok(!sidepanelHtml.includes('id="reset-meds-btn"'));
   assert.ok(!sidepanelHtml.includes('id="new-sus-status"'));
 });
@@ -536,4 +541,71 @@ test("summarizeQuotes e buildComparisonHtml calculam totais, SUS e sanitizam HTM
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
   assert.ok(!html.includes("javascript:alert(1)"));
+});
+
+test("parsePrescriptionText extrai medicamentos, laboratório, caixas e status SUS automaticamente", () => {
+  const rxText = `
+    RECEITUÁRIO DE CONTROLE ESPECIAL
+    Paciente: João da Silva
+    Uso Oral
+    1. Carbolitium CR 450mg - 60 comprimidos .................. 2 caixas
+    Tomar 1 comprimido ao dia.
+    2) Pregabalina 150mg Medley (30 cápsulas) - 1 caixa
+    3. Quera LP 0,375mg c/ 30 comp
+    • Cloridrato de Sertralina 50mg - 30cp
+  `;
+  const meds = parsePrescriptionText(rxText);
+  assert.equal(meds.length, 4);
+
+  assert.equal(meds[0].query, "carbolitium");
+  assert.equal(meds[0].dosageMg, "450");
+  assert.equal(meds[0].form, "CR");
+  assert.equal(meds[0].expectedCount, 60);
+  assert.equal(meds[0].quantity, 2);
+  assert.equal(meds[0].susInfo.inSus, true);
+  assert.ok(matchesSpec("Carbolitium CR 450mg 60 Comprimidos Eurofarma", meds[0]));
+  assert.ok(!matchesSpec("Carbolitium CR 450mg 30 Comprimidos", meds[0]));
+
+  assert.equal(meds[1].query, "pregabalina");
+  assert.equal(meds[1].brand, "Medley");
+  assert.equal(meds[1].expectedCount, 30);
+  assert.equal(meds[1].susInfo.inSus, false);
+  assert.ok(matchesSpec("Pregabalina 150mg Com 30 Cápsulas Medley Genérico", meds[1]));
+  assert.ok(!matchesSpec("Pregabalina 150mg 30 Cápsulas Teuto", meds[1]));
+
+  assert.equal(meds[2].susInfo.inAltoCusto, true);
+  assert.equal(meds[3].query, "sertralina");
+
+  const fromJsonQr = parsePrescriptionText(
+    JSON.stringify([{ name: "Velija", dosageMg: "60", expectedCount: 60, quantity: 1 }])
+  );
+  assert.equal(fromJsonQr.length, 1);
+  assert.equal(fromJsonQr[0].query, "velija");
+});
+
+test("extractTextFromPdfBuffer descomprime FlateDecode e captura /URI do QR Code", async () => {
+  const contentStream = Buffer.from(
+    "BT /F1 12 Tf 72 720 Td (1. Carbolitium CR 450mg - 60 comprimidos) Tj T* (2. Pregabalina 150mg Medley - 30 capsulas) Tj ET",
+    "latin1"
+  );
+  const compressed = zlib.deflateSync(contentStream);
+  const pdfBytes = Buffer.concat([
+    Buffer.from(
+      "%PDF-1.4\n1 0 obj\n<< /Type /Annot /A << /S /URI /URI (https://prescricao.cfm.org.br/validar/xyz) >> >>\nendobj\n2 0 obj\n<< /Length " +
+        compressed.length +
+        " /Filter /FlateDecode >>\nstream\n",
+      "latin1"
+    ),
+    compressed,
+    Buffer.from("\nendstream\nendobj\n%%EOF", "latin1"),
+  ]);
+
+  const { text, links } = await extractTextFromPdfBuffer(pdfBytes);
+  assert.ok(text.includes("Carbolitium CR 450mg - 60 comprimidos"));
+  assert.ok(text.includes("Pregabalina 150mg Medley - 30 capsulas"));
+  assert.deepEqual(links, ["https://prescricao.cfm.org.br/validar/xyz"]);
+
+  const parsed = parsePrescriptionText(text);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[1].brand, "Medley");
 });

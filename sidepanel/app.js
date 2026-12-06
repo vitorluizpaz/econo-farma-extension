@@ -17,6 +17,8 @@ import {
   normalizeCep,
 } from "../src/core/matching.js";
 import { getStoresForCep } from "../src/core/regions.js";
+import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
+import { parsePrescriptionText } from "../src/core/prescription_parser.js";
 import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
 import { summarizeQuotes } from "../src/core/summary.js";
 import { classifyMedicationSus } from "../src/core/sus_catalog.js";
@@ -29,6 +31,17 @@ const els = {
   storesList: document.getElementById("stores-list"),
   pbmActions: document.getElementById("pbm-actions"),
   medCount: document.getElementById("med-count"),
+  toggleRxBtn: document.getElementById("toggle-rx-btn"),
+  rxImportBox: document.getElementById("rx-import-box"),
+  closeRxBtn: document.getElementById("close-rx-btn"),
+  rxFileInput: document.getElementById("rx-file-input"),
+  rxQrBox: document.getElementById("rx-qr-box"),
+  rxTextInput: document.getElementById("rx-text-input"),
+  rxParseTextBtn: document.getElementById("rx-parse-text-btn"),
+  rxPreviewBox: document.getElementById("rx-preview-box"),
+  rxPreviewList: document.getElementById("rx-preview-list"),
+  rxReplaceBtn: document.getElementById("rx-replace-btn"),
+  rxAppendBtn: document.getElementById("rx-append-btn"),
   toggleAddBtn: document.getElementById("toggle-add-btn"),
   clearMedsBtn: document.getElementById("clear-meds-btn"),
   addForm: document.getElementById("add-med-form"),
@@ -58,6 +71,7 @@ let state = {
   enabledStores: Object.fromEntries(ALL_STORES.map((s) => [s.id, s.defaultEnabled])),
   lastResult: null,
 };
+let pendingRxItems = [];
 
 function setStatus(message, isError = false) {
   if (!message) {
@@ -684,6 +698,159 @@ function downloadComparisonHtml() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function renderRxQrBox(qrPayloads = [], pdfLinks = []) {
+  els.rxQrBox.innerHTML = "";
+  const allEntries = [
+    ...qrPayloads.map((v) => ({ source: "QR Code lido", value: v })),
+    ...pdfLinks.map((v) => ({ source: "Link encontrado no PDF", value: v })),
+  ];
+  if (allEntries.length === 0) {
+    els.rxQrBox.classList.add("is-hidden");
+    return;
+  }
+
+  for (const entry of allEntries) {
+    const row = document.createElement("div");
+    const label = document.createElement("div");
+    label.textContent = `${entry.source}: ${entry.value}`;
+    row.append(label);
+
+    if (/^https?:\/\//i.test(entry.value)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-chip";
+      btn.style.marginTop = "4px";
+      btn.textContent = "Abrir página da receita ↗";
+      btn.addEventListener("click", () => {
+        chrome.tabs.create({ url: entry.value }).catch(() => {});
+      });
+      row.append(btn);
+    }
+    els.rxQrBox.append(row);
+  }
+  els.rxQrBox.classList.remove("is-hidden");
+}
+
+function renderRxPreview(items) {
+  pendingRxItems = items.map((item) => ({ ...item, _selected: true }));
+  els.rxPreviewList.innerHTML = "";
+  if (pendingRxItems.length === 0) {
+    els.rxPreviewBox.classList.add("is-hidden");
+    return;
+  }
+
+  for (const item of pendingRxItems) {
+    const row = document.createElement("label");
+    row.className = "rx-preview-item";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = true;
+    cb.addEventListener("change", () => {
+      item._selected = cb.checked;
+    });
+
+    const wrap = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = `${item.label} (${item.quantity}x)`;
+    const susSpan = document.createElement("div");
+    susSpan.className = "sp-muted";
+    susSpan.textContent = item.susInfo?.badge || "";
+    wrap.append(title, susSpan);
+
+    row.append(cb, wrap);
+    els.rxPreviewList.append(row);
+  }
+  els.rxPreviewBox.classList.remove("is-hidden");
+}
+
+async function detectQrCodesFromImageFile(file) {
+  if (typeof BarcodeDetector !== "function") return [];
+  try {
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    const bitmap = await createImageBitmap(file);
+    try {
+      const codes = await detector.detect(bitmap);
+      return codes.map((c) => (c.rawValue || "").trim()).filter(Boolean);
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    return [];
+  }
+}
+
+async function handleRxFileUpload(file) {
+  if (!file) return;
+  setStatus(`Lendo receita "${file.name}"...`);
+  renderRxQrBox([], []);
+  renderRxPreview([]);
+
+  try {
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      const buffer = await file.arrayBuffer();
+      const { text, links } = await extractTextFromPdfBuffer(buffer);
+      if (text) {
+        els.rxTextInput.value = text;
+      }
+      renderRxQrBox([], links);
+      const parsed = parsePrescriptionText(text);
+      renderRxPreview(parsed);
+      if (parsed.length > 0) {
+        setStatus(`${parsed.length} medicamento(s) extraído(s) do PDF da receita.`);
+      } else if (links.length > 0) {
+        setStatus("PDF sem texto selecionável (imagem escaneada), mas o link do QR foi detectado. Abra ou cole o texto abaixo.");
+      } else {
+        setStatus("Não foi possível ler texto neste PDF (parece escaneado). Cole o texto da receita abaixo.", true);
+      }
+      return;
+    }
+
+    const qrValues = await detectQrCodesFromImageFile(file);
+    renderRxQrBox(qrValues, []);
+    const textFromQr = qrValues.filter((v) => !/^https?:\/\//i.test(v)).join("\n");
+    const parsed = textFromQr ? parsePrescriptionText(textFromQr) : [];
+    renderRxPreview(parsed);
+
+    if (parsed.length > 0) {
+      setStatus(`${parsed.length} medicamento(s) extraído(s) do QR Code.`);
+    } else if (qrValues.length > 0) {
+      setStatus("QR Code da receita lido! Abra o link acima e, se preferir, cole o texto dos remédios na caixa abaixo.");
+    } else {
+      setStatus(
+        typeof BarcodeDetector === "function"
+          ? "Nenhum QR Code detectado nesta imagem. Envie o PDF da receita digital ou cole o texto abaixo."
+          : "Leitor nativo de QR indisponível neste navegador. Envie o PDF ou cole o texto abaixo.",
+        true
+      );
+    }
+  } catch (err) {
+    setStatus(`Erro ao ler arquivo da receita: ${err.message}`, true);
+  }
+}
+
+function applyRxItems(replaceExisting) {
+  const chosen = pendingRxItems
+    .filter((item) => item._selected)
+    .map(({ _selected, ...med }) => med);
+  if (chosen.length === 0) {
+    setStatus("Marque pelo menos um medicamento extraído para importar.", true);
+    return;
+  }
+  if (replaceExisting) {
+    state.medications = chosen;
+    state.lastResult = null;
+    renderResults(null);
+  } else {
+    state.medications = [...state.medications, ...chosen];
+  }
+  saveState();
+  renderMedications();
+  renderRxPreview([]);
+  els.rxImportBox.classList.add("is-hidden");
+  setStatus(`${chosen.length} medicamento(s) ${replaceExisting ? "definido(s) na" : "adicionado(s) à"} receita!`);
+}
+
 function wireEvents() {
   const applyCepUpdate = () => {
     const digits = els.cepInput.value.replace(/\D/g, "");
@@ -713,6 +880,29 @@ function wireEvents() {
     renderStores();
     saveState();
   });
+
+  els.toggleRxBtn.addEventListener("click", () => {
+    els.rxImportBox.classList.toggle("is-hidden");
+  });
+  els.closeRxBtn.addEventListener("click", () => {
+    els.rxImportBox.classList.add("is-hidden");
+  });
+  els.rxFileInput.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    handleRxFileUpload(file).catch(() => {});
+  });
+  els.rxParseTextBtn.addEventListener("click", () => {
+    const parsed = parsePrescriptionText(els.rxTextInput.value);
+    renderRxPreview(parsed);
+    setStatus(
+      parsed.length > 0
+        ? `${parsed.length} medicamento(s) identificado(s) no texto.`
+        : "Nenhum medicamento reconhecido. Inclua dosagem (ex.: 450mg) ou quantidade (ex.: 60cp).",
+      parsed.length === 0
+    );
+  });
+  els.rxReplaceBtn.addEventListener("click", () => applyRxItems(true));
+  els.rxAppendBtn.addEventListener("click", () => applyRxItems(false));
 
   els.toggleAddBtn.addEventListener("click", () => {
     els.addForm.classList.toggle("is-hidden");
