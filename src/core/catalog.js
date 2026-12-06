@@ -95,7 +95,7 @@ export const BROWSER_STORES = [
     name: "Panvel",
     type: "browser",
     baseUrl: "https://www.panvel.com",
-    searchTemplate: "https://www.panvel.com/panvel/pesquisa.do?termoPesquisa={query}",
+    searchTemplate: "https://www.panvel.com/panvel/buscarProduto.do?termoPesquisa={query}",
     ufs: ["RS", "SC", "PR", "SP"],
     defaultEnabled: true,
   },
@@ -252,7 +252,13 @@ export function createCustomMedication(input) {
   if (!query) {
     throw new Error("Informe o nome ou termo de busca do medicamento.");
   }
-  const dosageClean = String(input.dosageMg || "").replace(/mg$/i, "").trim();
+  const rawDosage = String(input.dosageMg || "").trim();
+  const parsedDosage = rawDosage.match(/^(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|ui|ml|g)?$/i);
+  const dosageValue = parsedDosage ? parsedDosage[1] : rawDosage.replace(/mg$/i, "").trim();
+  const rawUnit = parsedDosage?.[2] ? parsedDosage[2].toLowerCase() : dosageValue ? "mg" : "";
+  const dosageUnit = rawUnit === "µg" || rawUnit === "ug" ? "mcg" : rawUnit;
+  const dosageClean =
+    dosageValue && dosageUnit && dosageUnit !== "mg" ? `${dosageValue}${dosageUnit}` : dosageValue;
   const form = String(input.form || "").trim().toUpperCase();
   const brand = String(input.brand || "").trim();
   const count = input.expectedCount ? Number(input.expectedCount) : null;
@@ -263,13 +269,13 @@ export function createCustomMedication(input) {
   ];
   if (!input.label) {
     if (form) autoLabelParts.push(form);
-    if (dosageClean) autoLabelParts.push(`${dosageClean}mg`);
+    if (dosageValue) autoLabelParts.push(`${dosageValue}${dosageUnit || "mg"}`);
     if (brand) autoLabelParts.push(brand);
     if (count) autoLabelParts.push(`${count}cps`);
   }
 
   const label = autoLabelParts.join(" ").replace(/\s+/g, " ").trim();
-  const browserTerms = [query, form.toLowerCase(), dosageClean, brand.toLowerCase()]
+  const browserTerms = [query, form.toLowerCase(), dosageValue, brand.toLowerCase()]
     .filter(Boolean)
     .join(" ");
 
@@ -280,6 +286,8 @@ export function createCustomMedication(input) {
     query: query.split(/\s+/)[0],
     browserQuery: browserTerms || query,
     dosageMg: dosageClean,
+    dosageValue,
+    dosageUnit,
     form,
     brand,
     expectedCount: count,

@@ -9,7 +9,38 @@ const EXPLICIT_PACK_RE = new RegExp(
   "gi"
 );
 
-const DOSAGE_MG_RE = /\b(\d+(?:[.,]\d+)?)\s*mg\b/gi;
+const DOSAGE_UNIT_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|ui|ml|g)\b/gi;
+
+function normalizeDosageUnit(rawUnit) {
+  const unit = String(rawUnit || "mg").toLowerCase();
+  return unit === "µg" || unit === "ug" ? "mcg" : unit;
+}
+
+function unitPatternFragment(unit) {
+  return unit === "mcg" ? "(?:mcg|µg|ug)" : escapeRegex(unit);
+}
+
+function getSpecDosageParts(spec) {
+  if (spec?.dosageValue) {
+    return {
+      value: String(spec.dosageValue).trim(),
+      unit: normalizeDosageUnit(spec.dosageUnit || "mg"),
+    };
+  }
+  const raw = String(spec?.dosageMg || "").trim();
+  if (!raw) return null;
+  const m = raw.match(/^(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|ui|ml|g)?$/i);
+  if (m) {
+    return {
+      value: m[1],
+      unit: normalizeDosageUnit(m[2] || spec?.dosageUnit || "mg"),
+    };
+  }
+  return {
+    value: raw.replace(/mg$/i, "").trim(),
+    unit: normalizeDosageUnit(spec?.dosageUnit || "mg"),
+  };
+}
 
 export function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -36,15 +67,34 @@ export function buildCountPattern(count) {
   return `(?:${PACK_PREFIX_PATTERN}${n}${PACK_NO_NOISE}(?=\\b|${PACK_UNIT_PATTERN})|\\b${n}\\s*${PACK_UNIT_PATTERN})`;
 }
 
+function canonicalDosageKey(token) {
+  const m = String(token || "").match(/^(\d+(?:\.\d+)?)(mg|mcg|ui|ml|g)$/);
+  if (!m) return String(token || "");
+  const num = Number(m[1]);
+  const unit = m[2];
+  if (unit === "g" && num >= 0.5 && num <= 2) {
+    return `${Math.round(num * 1000)}mg`;
+  }
+  return `${num}${unit}`;
+}
+
 export function extractDosageValues(text) {
   const values = new Set();
-  for (const match of String(text || "").matchAll(DOSAGE_MG_RE)) {
+  for (const match of String(text || "").matchAll(DOSAGE_UNIT_RE)) {
     const num = Number(match[1].replace(",", "."));
     if (!Number.isNaN(num)) {
-      values.add(String(num));
+      values.add(canonicalDosageKey(`${num}${normalizeDosageUnit(match[2])}`));
     }
   }
   return values;
+}
+
+function isCombinationProductText(text) {
+  if (/\s\+\s|\+(?=\s*[a-z])/i.test(text)) return true;
+  if (/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)?\s*[+/]\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug)\b/i.test(text)) {
+    return true;
+  }
+  return false;
 }
 
 export function hasConflictingPackOrDosage(productName, spec) {
@@ -60,8 +110,20 @@ export function hasConflictingPackOrDosage(productName, spec) {
     }
   }
 
-  const expectedDosages = extractDosageValues(spec.dosageMg ? `${spec.dosageMg}mg` : spec.label);
+  const dosageParts = getSpecDosageParts(spec);
+  const expectedText = dosageParts ? `${dosageParts.value}${dosageParts.unit}` : spec.label;
+  const expectedDosages = extractDosageValues(expectedText);
   const foundDosages = extractDosageValues(text);
+
+  const specAllowsCombo = /\+|\/|\bassociad/i.test(`${spec.label || ""} ${spec.query || ""}`);
+  if (!specAllowsCombo) {
+    if (isCombinationProductText(text)) return true;
+    const solidFound = [...foundDosages].filter((d) => !d.endsWith("ml"));
+    if (expectedDosages.size === 1 && solidFound.length > 1) {
+      return true;
+    }
+  }
+
   if (expectedDosages.size > 0 && foundDosages.size > 0) {
     const intersects = [...foundDosages].some((v) => expectedDosages.has(v));
     if (!intersects) return true;
@@ -86,9 +148,15 @@ export function compilePatternsForMedication(spec) {
   if (spec.form) {
     compiled.push(new RegExp(`\\b${escapeRegex(spec.form.trim())}\\b`, "i"));
   }
-  if (spec.dosageMg) {
-    const cleanMg = String(spec.dosageMg).replace(/mg$/i, "").trim().replace(/[.,]/g, "[,.]");
-    compiled.push(new RegExp(`\\b${cleanMg}\\s*mg\\b`, "i"));
+  const dosageParts = getSpecDosageParts(spec);
+  if (dosageParts?.value) {
+    const cleanNum = dosageParts.value.replace(/[.,]/g, "[,.]");
+    const numVal = Number(dosageParts.value.replace(",", "."));
+    if (dosageParts.unit === "mg" && numVal === 1000) {
+      compiled.push(/\b(?:1000\s*mg|1(?:[.,]0+)?\s*g)\b/i);
+    } else {
+      compiled.push(new RegExp(`\\b${cleanNum}\\s*${unitPatternFragment(dosageParts.unit)}\\b`, "i"));
+    }
   }
   if (spec.brand) {
     compiled.push(new RegExp(`\\b${escapeRegex(spec.brand.trim())}\\b`, "i"));

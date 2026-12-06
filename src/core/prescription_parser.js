@@ -109,7 +109,10 @@ function parseLineToMedication(rawLine, index) {
   const primaryToken = (withoutSalt.split(/\s+/)[0] || rawDrugName.split(/\s+/)[0]).toLowerCase();
   if (primaryToken.length < 3) return null;
 
-  const dosageMg = dosageMatch && dosageMatch[2].toLowerCase() === "mg" ? dosageMatch[1] : "";
+  const rawUnit = dosageMatch ? dosageMatch[2].toLowerCase() : "";
+  const dosageUnit = rawUnit === "µg" || rawUnit === "ug" ? "mcg" : rawUnit;
+  const dosageValue = dosageMatch ? dosageMatch[1] : "";
+  const dosageMg = dosageUnit === "mg" ? dosageValue : dosageValue ? `${dosageValue}${dosageUnit}` : "";
   const form = formMatch ? formMatch[1].toUpperCase() : "";
   const expectedCount = packMatch ? Number(packMatch[1] || packMatch[2]) : null;
   const quantity = boxMatch ? Math.max(1, Number(boxMatch[1])) : 1;
@@ -121,13 +124,20 @@ function parseLineToMedication(rawLine, index) {
 
   const labelParts = [displayName];
   if (form) labelParts.push(form);
-  if (dosageMatch) labelParts.push(`${dosageMatch[1]}${dosageMatch[2].toLowerCase()}`);
+  if (dosageMatch) labelParts.push(`${dosageValue}${dosageUnit}`);
   if (brand) labelParts.push(brand);
   if (expectedCount) labelParts.push(`${expectedCount}cps`);
 
   const patterns = [`\\b${primaryToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`];
   if (form) patterns.push(`\\b${form.toLowerCase()}\\b`);
-  if (dosageMg) patterns.push(`\\b${dosageMg.replace(/[.,]/g, "[,.]")}\\s*mg\\b`);
+  if (dosageValue && dosageUnit) {
+    if (dosageUnit === "mg" && Number(dosageValue.replace(",", ".")) === 1000) {
+      patterns.push("\\b(?:1000\\s*mg|1(?:[.,]0+)?\\s*g)\\b");
+    } else {
+      const unitRe = dosageUnit === "mcg" ? "(?:mcg|µg|ug)" : dosageUnit;
+      patterns.push(`\\b${dosageValue.replace(/[.,]/g, "[,.]")}\\s*${unitRe}\\b`);
+    }
+  }
   if (brand) patterns.push(`\\b${brand.toLowerCase()}\\b`);
   if (expectedCount) patterns.push(buildCountPattern(expectedCount));
 
@@ -135,10 +145,12 @@ function parseLineToMedication(rawLine, index) {
     key: `rx_${primaryToken}_${dosageMg || "std"}_${expectedCount || "any"}_${index}`,
     label: labelParts.join(" ").replace(/\s+/g, " ").trim(),
     query: primaryToken,
-    browserQuery: [primaryToken, form.toLowerCase(), dosageMg, brand.toLowerCase()]
+    browserQuery: [primaryToken, form.toLowerCase(), dosageValue, brand.toLowerCase()]
       .filter(Boolean)
       .join(" "),
     dosageMg,
+    dosageValue,
+    dosageUnit,
     form,
     brand,
     expectedCount,

@@ -326,12 +326,52 @@ const SUS_RULES = [
     variantDetail: "Bupropiona 150mg integra a RENAME apenas via Programa de Controle do Tabagismo (CESAF).",
   },
   {
+    id: "losartana",
+    keywords: ["losartana", "cozaar", "aradois"],
+    inSus: true,
+    inRename: true,
+    inAltoCusto: false,
+    component: "RENAME Básica / Farmácia Popular",
+    exactTest: (text) => /\b50\s*mg\b/.test(text),
+    exactBadge: "SUS • RENAME Básica + Farmácia Popular",
+    variantBadge: "SUS • RENAME Básica (50mg)",
+    exactDetail: "Losartana potássica 50mg consta na RENAME Básica (UBS) e no Programa Farmácia Popular (gratuito).",
+    variantDetail:
+      "Na RENAME 2024 e na Farmácia Popular o padrão gratuito é Losartana 50mg (doses como 25mg/100mg exigem avaliação ou compra/REMUME).",
+  },
+  {
+    id: "metformina",
+    keywords: ["metformina", "glifage", "glucoformin"],
+    inSus: true,
+    inRename: true,
+    inAltoCusto: false,
+    component: "RENAME Básica / Farmácia Popular",
+    exactTest: (text) => /\b(500|850)\s*mg\b/.test(text),
+    exactBadge: "SUS • RENAME Básica + Farmácia Popular",
+    variantBadge: "SUS • RENAME Básica (500/850mg)",
+    exactDetail: "Metformina (500mg e 850mg) consta na RENAME Básica (UBS) e na Farmácia Popular (gratuito).",
+    variantDetail:
+      "A RENAME 2024 e a Farmácia Popular fornecem Metformina 500mg e 850mg (1000mg ou XR 1g dependem de equivalência médica ou compra).",
+  },
+  {
+    id: "levotiroxina",
+    keywords: ["levotiroxina", "puran", "euthyrox", "synthroid", "lezra"],
+    inSus: true,
+    inRename: true,
+    inAltoCusto: false,
+    component: "RENAME Básica (SUS / UBS)",
+    exactTest: (text) => /\b(12[,.]5|25|37[,.]5|50|100)\s*(?:mcg|ug)\b/.test(text),
+    exactBadge: "SUS • RENAME Básica",
+    variantBadge: "SUS • RENAME Básica (outras doses)",
+    exactDetail:
+      "Levotiroxina sódica (12,5mcg, 25mcg, 37,5mcg, 50mcg e 100mcg) integra o Componente Básico da RENAME (UBS).",
+    variantDetail:
+      "RENAME Básica padroniza Levotiroxina sódica nas doses 12,5mcg, 25mcg, 37,5mcg, 50mcg e 100mcg (UBS).",
+  },
+  {
     id: "basicos_uso_continuo",
     keywords: [
-      "metformina",
-      "glifage",
       "glibenclamida",
-      "losartana",
       "enalapril",
       "atenolol",
       "propranolol",
@@ -349,6 +389,18 @@ const SUS_RULES = [
     variantBadge: "SUS • RENAME Básica",
     exactDetail: "Medicamento padronizado na RENAME Básica (UBS) e elegível em programas públicos de atenção básica.",
     variantDetail: "Medicamento padronizado na RENAME Básica (UBS).",
+  },
+  {
+    id: "rosuvastatina",
+    keywords: ["rosuvastatina", "crestor", "rosuvas", "trezor"],
+    inSus: false,
+    inRename: false,
+    inAltoCusto: false,
+    component: "Fora da RENAME / Alto Custo",
+    exactBadge: "Não consta na RENAME / CEAF",
+    variantBadge: "Não consta na RENAME / CEAF",
+    detail:
+      "Rosuvastatina não integra a RENAME 2024 nem o CEAF; para dislipidemias o SUS oferece Sinvastatina (Básica) e Atorvastatina/Pravastatina (Alto Custo CEAF).",
   },
   {
     id: "aripiprazol",
@@ -424,8 +476,15 @@ function containsKeyword(haystack, keyword) {
 }
 
 export function classifyMedicationSus(med) {
+  const rawDosage = med?.dosageMg
+    ? /[a-z]/i.test(String(med.dosageMg))
+      ? String(med.dosageMg)
+      : `${med.dosageMg}mg`
+    : med?.dosageValue
+      ? `${med.dosageValue}${med.dosageUnit || "mg"}`
+      : "";
   const haystack = normalizeText(
-    [med?.label, med?.query, med?.browserQuery, med?.form, med?.dosageMg ? `${med.dosageMg}mg` : ""]
+    [med?.label, med?.query, med?.browserQuery, med?.form, rawDosage]
       .filter(Boolean)
       .join(" ")
   );

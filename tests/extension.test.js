@@ -609,3 +609,164 @@ test("extractTextFromPdfBuffer descomprime FlateDecode e captura /URI do QR Code
   assert.equal(parsed.length, 2);
   assert.equal(parsed[1].brand, "Medley");
 });
+
+test("parsePrescriptionText e matching tratam dosagens mcg e classificam SUS/RENAME corretamente", () => {
+  const rxReal = `
+    1. Rosuvastatina 20mg ------------------------- 1cx
+    2. Losartana 25mg ---------------------------1cx
+    3. Hidroclorotiazida 25mg ------------------------1cx
+    4. Metformina 1000mg --------------------------1cx
+    5. Levotiroxina sódica 50mcg ------------------------1cx
+  `;
+  const meds = parsePrescriptionText(rxReal);
+  assert.equal(meds.length, 5);
+
+  const [rosu, los, hctz, met, levo] = meds;
+
+  assert.equal(rosu.susInfo.inSus, false);
+  assert.equal(rosu.susInfo.inRename, false);
+
+  assert.equal(los.susInfo.inSus, true);
+  assert.equal(los.susInfo.inRename, true);
+  assert.equal(los.susInfo.status, "variant");
+  assert.ok(los.susInfo.badge.includes("50mg"));
+
+  assert.equal(hctz.susInfo.inSus, true);
+  assert.equal(hctz.susInfo.status, "exact");
+
+  assert.equal(met.susInfo.inSus, true);
+  assert.equal(met.susInfo.status, "variant");
+  assert.ok(met.susInfo.badge.includes("500/850mg"));
+
+  assert.equal(levo.dosageValue, "50");
+  assert.equal(levo.dosageUnit, "mcg");
+  assert.equal(levo.browserQuery, "levotiroxina 50");
+  assert.equal(levo.susInfo.inSus, true);
+  assert.equal(levo.susInfo.inRename, true);
+  assert.equal(levo.susInfo.status, "exact");
+
+  assert.ok(matchesSpec("Levotiroxina Sódica 50mcg Com 30 Comprimidos EMS", levo));
+  assert.ok(matchesSpec("Levotiroxina Sódica 50 µg 30 comprimidos", levo));
+  assert.ok(!matchesSpec("Levotiroxina Sódica 25mcg Com 30 Comprimidos", levo));
+  assert.ok(!matchesSpec("Levotiroxina Sódica 100mcg Com 30 Comprimidos", levo));
+  assert.ok(!matchesSpec("Levotiroxina Sódica 50mg Com 30 Comprimidos", levo));
+});
+
+test("findCheapestInVtexStore ordena SKUs por preço de catálogo e faz retry em HTTP 500", async () => {
+  const [levo] = parsePrescriptionText("5. Levotiroxina sódica 50mcg - 1cx");
+  const store = ALL_STORES[0];
+  const simulatedIds = [];
+  let searchCalls = 0;
+
+  const mockFetch = async (url, opts) => {
+    if (url.includes("/regions")) {
+      return { ok: true, status: 200, json: async () => [{ sellers: [{ id: "pr1" }] }] };
+    }
+    if (url.includes("/products/search")) {
+      searchCalls += 1;
+      if (url.includes("_to=49")) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            productName: "Levotiroxina Sodica 50mcg 30cp Marca A",
+            link: "/levo-a/p",
+            items: [
+              {
+                itemId: "sku-caro",
+                sellers: [{ sellerId: "1", commertialOffer: { Price: 32.5, AvailableQuantity: 5 } }],
+              },
+            ],
+          },
+          {
+            productName: "Levotiroxina Sodica 50mcg 30cp Marca B",
+            link: "/levo-b/p",
+            items: [
+              {
+                itemId: "sku-barato",
+                sellers: [{ sellerId: "1", commertialOffer: { Price: 9.9, AvailableQuantity: 5 } }],
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (url.includes("/simulation")) {
+      const body = JSON.parse(opts.body);
+      const skuId = body.items[0].id;
+      simulatedIds.push(skuId);
+      const priceCents = skuId === "sku-barato" ? 890 : 3250;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [{ seller: "pr1", availability: "available", sellingPrice: priceCents }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const quotes = await findCheapestInVtexStore(store, [levo], "80540-180", mockFetch);
+  assert.equal(searchCalls, 2);
+  assert.equal(simulatedIds[0], "sku-barato");
+  assert.equal(quotes[levo.key].price, 8.9);
+  assert.equal(quotes[levo.key].seller, "pr1");
+});
+
+test("matching rejeita combinações de princípios ativos e aceita princípio ativo VTEX / 1g=1000mg", async () => {
+  const meds = parsePrescriptionText(`
+    1. Losartana 25mg - 1cx
+    2. Metformina 1000mg - 1cx
+  `);
+  const [los25, met1000] = meds;
+
+  assert.ok(!matchesSpec("Losartana Potássica 100mg + Hidroclorotiazida 25mg 30cp", los25));
+  assert.ok(!matchesSpec("Losartana + Hidroclorotiazida 100mg/25mg Ems Com 30 Comprimidos", los25));
+  assert.ok(!matchesSpec("Meritor Glimepirida 2mg + Metformina 1000mg 30 comprimidos", met1000));
+  assert.ok(!matchesSpec("Sitglu Met Cloridrato de Metformina 50mg + 1000mg 56cp", met1000));
+  assert.ok(matchesSpec("Cloridrato de Metformina 1g 30 Comprimidos", met1000));
+
+  const customLevo = createCustomMedication({ query: "levotiroxina", dosageMg: "50mcg", expectedCount: 30 });
+  assert.equal(customLevo.dosageUnit, "mcg");
+  assert.ok(matchesSpec("Levotiroxina Sódica 50mcg 30 Comprimidos", customLevo));
+  assert.ok(!matchesSpec("Levotiroxina Sódica 25mcg 30 Comprimidos", customLevo));
+
+  const store = ALL_STORES[0];
+  const mockFetch = async (url) => {
+    if (url.includes("/regions")) return { ok: true, status: 200, json: async () => [] };
+    if (url.includes("/products/search")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            productName: "Losartana + Hidroclorotiazida 100mg/25mg EMS 30cp",
+            link: "/los-h/p",
+            "Princípio ativo": ["Losartana Potássica", "Hidroclorotiazida"],
+            items: [
+              { itemId: "combo", sellers: [{ sellerId: "1", commertialOffer: { Price: 12.0, AvailableQuantity: 5 } }] },
+            ],
+          },
+          {
+            productName: "Aradois 25mg Com 30 Comprimidos",
+            brand: "Biolab",
+            link: "/aradois-25/p",
+            "Princípio ativo": ["Losartana Potassica"],
+            items: [
+              { itemId: "pure", sellers: [{ sellerId: "1", commertialOffer: { Price: 34.9, AvailableQuantity: 5 } }] },
+            ],
+          },
+        ],
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const quotes = await findCheapestInVtexStore(store, [los25], "80540-180", mockFetch);
+  assert.equal(quotes[los25.key].productName, "Aradois 25mg Com 30 Comprimidos");
+  assert.equal(quotes[los25.key].price, 34.9);
+});
