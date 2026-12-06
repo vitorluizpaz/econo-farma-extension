@@ -8,7 +8,7 @@ import {
   enrichMedicationSus,
 } from "../src/core/catalog.js";
 import {
-  extractProductsFromDocument,
+  extractProductsFromSnapshot,
   hasQueryMatch,
 } from "../src/core/dom_extractor.js";
 import {
@@ -256,15 +256,21 @@ function renderResults(result) {
     minute: "2-digit",
   });
 
-  els.summaryKpis.innerHTML = "";
-  const kpiOpt = document.createElement("div");
-  kpiOpt.className = "sp-kpi";
-  kpiOpt.innerHTML = `<span>Compra combinada</span><strong>${formatBrl(summary.optimalTotal)}</strong>`;
-
-  const kpiSav = document.createElement("div");
-  kpiSav.className = "sp-kpi";
-  kpiSav.innerHTML = `<span>Economia máxima</span><strong>${formatBrl(summary.savingsVsWorst ?? summary.savingsVsBestSingle ?? 0)}</strong>`;
-  els.summaryKpis.append(kpiOpt, kpiSav);
+  els.summaryKpis.replaceChildren();
+  const buildKpi = (labelText, valueText) => {
+    const box = document.createElement("div");
+    box.className = "sp-kpi";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    const strong = document.createElement("strong");
+    strong.textContent = valueText;
+    box.append(span, strong);
+    return box;
+  };
+  els.summaryKpis.append(
+    buildKpi("Compra combinada", formatBrl(summary.optimalTotal)),
+    buildKpi("Economia máxima", formatBrl(summary.savingsVsWorst ?? summary.savingsVsBestSingle ?? 0))
+  );
 
   els.summaryItems.innerHTML = "";
   for (const med of summary.activeMeds) {
@@ -424,13 +430,190 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
         if (targetScrollY > 0) {
           window.scrollTo(0, targetScrollY);
         }
-        return document.documentElement ? document.documentElement.outerHTML : "";
+
+        const priceNoiseRe =
+          /(?:\d+\s*x\s*(?:de\s*)?R\$\s*[\d.,]+|(?:economize|desconto(?:\s+de)?|cashback|ganhe|frete(?:\s+gr[aá]tis)?(?:\s+a\s+partir|\s+acima)?(?:\s+de)?)\s*R\$\s*[\d.,]+|R\$\s*(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}))/gi;
+
+        const stripPrice = (text) =>
+          String(text || "").replace(priceNoiseRe, " ").replace(/\s+/g, " ").trim();
+
+        const validHref = (href) => {
+          const cleaned = String(href || "").trim();
+          return !cleaned || /^(#|javascript:|tel:|mailto:)/i.test(cleaned) ? "" : cleaned;
+        };
+
+        const spacedText = (el) => {
+          if (!el) return "";
+          const parts = [];
+          const walk = (node) => {
+            if (node.nodeType === 3) {
+              const t = String(node.nodeValue || "").trim();
+              if (t) parts.push(t);
+              return;
+            }
+            if (node.nodeType === 1) {
+              const tag = node.tagName;
+              if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return;
+              for (const child of node.childNodes || []) walk(child);
+            }
+          };
+          walk(el);
+          return (parts.length > 0 ? parts.join(" ") : el.textContent || "").replace(/\s+/g, " ").trim();
+        };
+
+        const directPriceChildrenCount = (container) => {
+          let count = 0;
+          for (const child of container.children || []) {
+            const tag = child.tagName;
+            if (tag !== "ARTICLE" && tag !== "LI" && tag !== "DIV" && tag !== "A") continue;
+            const txt = child.textContent || "";
+            if (txt.includes("R$") && (tag === "A" || child.querySelector("a[href]"))) {
+              count += 1;
+            }
+          }
+          return count;
+        };
+
+        const hasDisjointLinks = (card) => {
+          const hrefs = new Set();
+          for (const a of card.querySelectorAll("a[href]")) {
+            const valid = validHref(a.getAttribute("href"));
+            if (valid) hrefs.add(valid);
+          }
+          if (hrefs.size < 2) return false;
+
+          const leafHrefs = new Set();
+          let leafBlocks = 0;
+          for (const cand of card.querySelectorAll("article, li, div, section, a[href]")) {
+            const candText = spacedText(cand);
+            if (!candText.includes("R$") || stripPrice(candText).length < 12) continue;
+
+            const ownHrefs = new Set();
+            if (cand.tagName === "A") {
+              const h = validHref(cand.getAttribute("href"));
+              if (h) ownHrefs.add(h);
+            } else {
+              for (const a of cand.querySelectorAll("a[href]")) {
+                const h = validHref(a.getAttribute("href"));
+                if (h) ownHrefs.add(h);
+              }
+            }
+            if (ownHrefs.size === 0) continue;
+
+            let hasSmaller = false;
+            for (const desc of cand.querySelectorAll("article, li, div, section, a[href]")) {
+              const descText = spacedText(desc);
+              if (!descText.includes("R$") || stripPrice(descText).length < 12) continue;
+              if (desc.tagName === "A") {
+                if (validHref(desc.getAttribute("href"))) {
+                  hasSmaller = true;
+                  break;
+                }
+              } else {
+                for (const a of desc.querySelectorAll("a[href]")) {
+                  if (validHref(a.getAttribute("href"))) {
+                    hasSmaller = true;
+                    break;
+                  }
+                }
+                if (hasSmaller) break;
+              }
+            }
+            if (!hasSmaller) {
+              leafBlocks += 1;
+              for (const h of ownHrefs) leafHrefs.add(h);
+              if (leafBlocks >= 2 && leafHrefs.size >= 2) return true;
+            }
+          }
+          return false;
+        };
+
+        const isMultiWrapper = (card) => {
+          let pricedItems = 0;
+          for (const item of card.querySelectorAll("article, li")) {
+            if ((item.textContent || "").includes("R$") && item.querySelector("a[href]")) {
+              pricedItems += 1;
+              if (pricedItems >= 2) return true;
+            }
+          }
+          if (card.querySelectorAll("h2, h3").length >= 2) return true;
+          if (directPriceChildrenCount(card) >= 2) return true;
+          for (const child of card.children || []) {
+            const tag = child.tagName;
+            if ((tag === "DIV" || tag === "UL" || tag === "SECTION") && directPriceChildrenCount(child) >= 2) {
+              return true;
+            }
+          }
+          return hasDisjointLinks(card);
+        };
+
+        const jsonTexts = [];
+        for (const s of document.querySelectorAll("script#__NEXT_DATA__, script[type*='ld+json' i]")) {
+          const raw = (s.textContent || "").trim();
+          if (raw) jsonTexts.push(raw);
+        }
+
+        const titleSelectors = [
+          "h2",
+          "h3",
+          "h4",
+          "[class*='title' i]",
+          "[class*='name' i]",
+          "[data-testid*='name' i]",
+          "[data-testid*='title' i]",
+        ];
+
+        const cards = [];
+        for (const card of document.querySelectorAll("article, li, div, a[href]")) {
+          if (card.closest("header, nav, footer")) continue;
+          const cardText = spacedText(card);
+          if (!cardText.includes("R$") || cardText.length > 1800) continue;
+
+          const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
+          if (!anchor || isMultiWrapper(card)) continue;
+
+          let pickedTitle = "";
+          for (const sel of titleSelectors) {
+            const el = card.querySelector(sel);
+            if (el) {
+              const txt = stripPrice(spacedText(el));
+              if (txt.length >= 4) {
+                pickedTitle = txt;
+                break;
+              }
+            }
+          }
+
+          const seenAttr = new Set();
+          const attrTexts = [];
+          const pushAttr = (raw) => {
+            const val = String(raw || "").replace(/\s+/g, " ").trim();
+            if (val.length >= 6 && val.length <= 180 && !seenAttr.has(val.toLowerCase())) {
+              seenAttr.add(val.toLowerCase());
+              attrTexts.push(val);
+            }
+          };
+          pushAttr(anchor.getAttribute("title"));
+          pushAttr(anchor.getAttribute("aria-label"));
+          for (const img of card.querySelectorAll("img[alt]")) {
+            pushAttr(img.getAttribute("alt"));
+          }
+
+          cards.push({
+            cardText,
+            pickedTitle,
+            anchorText: spacedText(anchor),
+            attrTexts,
+            href: anchor.getAttribute("href") || "",
+          });
+        }
+
+        return { jsonTexts, cards };
       },
     });
-    const html = results?.[0]?.result || "";
-    if (!html) return [];
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    return extractProductsFromDocument(doc, baseUrl);
+    const snapshot = results?.[0]?.result;
+    if (!snapshot) return [];
+    return extractProductsFromSnapshot(snapshot, baseUrl);
   } catch {
     return [];
   }

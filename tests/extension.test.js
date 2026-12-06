@@ -13,6 +13,7 @@ import {
 import {
   extractProductsFromDocument,
   extractProductsFromJson,
+  extractProductsFromSnapshot,
   hasQueryMatch,
   parseBrlPrices,
 } from "../src/core/dom_extractor.js";
@@ -769,4 +770,37 @@ test("matching rejeita combinações de princípios ativos e aceita princípio a
   const quotes = await findCheapestInVtexStore(store, [los25], "80540-180", mockFetch);
   assert.equal(quotes[los25.key].productName, "Aradois 25mg Com 30 Comprimidos");
   assert.equal(quotes[los25.key].price, 34.9);
+});
+
+test("extractProductsFromSnapshot extrai produtos sem DOMParser no Side Panel", () => {
+  const [rosu] = parsePrescriptionText("1. Rosuvastatina 20mg - 1cx");
+  const snapshot = {
+    jsonTexts: [
+      JSON.stringify({
+        items: [
+          {
+            name: "Rosuvastatina Calcica 20mg 30 Comprimidos Althaia",
+            price: 19.9,
+            url: "/rosuvastatina-20mg-althaia",
+          },
+        ],
+      }),
+    ],
+    cards: [
+      {
+        cardText: "Rosuvastatina 20mg... R$ 24,50",
+        pickedTitle: "Rosuvastatina 20mg...",
+        anchorText: "Rosuvastatina 20mg",
+        attrTexts: ["Rosuvastatina 20mg Com 30 Comprimidos Generico EMS"],
+        href: "/rosuvastatina-ems.html",
+      },
+    ],
+  };
+
+  const products = extractProductsFromSnapshot(snapshot, "https://www.panvel.com");
+  assert.equal(products.length, 2);
+  assert.equal(products[0].price, 19.9);
+  assert.equal(products[1].name, "Rosuvastatina 20mg Com 30 Comprimidos Generico EMS");
+  assert.ok(matchesBrowserProduct(products[0], rosu));
+  assert.ok(matchesBrowserProduct(products[1], rosu));
 });

@@ -312,6 +312,63 @@ export function deduplicateProducts(products) {
   return unique;
 }
 
+function resolveTitleFromPicked(picked, attrTexts, fallbackText) {
+  if (picked) {
+    const firstWord = picked.split(/\s+/)[0].toLowerCase();
+    const richer = attrTexts.find(
+      (t) =>
+        t.length > picked.length + 4 &&
+        (picked.endsWith("...") || picked.endsWith("…") || t.toLowerCase().includes(firstWord))
+    );
+    return richer || picked;
+  }
+  if (attrTexts.length > 0) return attrTexts[0];
+  return stripPriceNoise(fallbackText);
+}
+
+function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts, href }, baseUrl) {
+  const prices = parseBrlPrices(cardText);
+  if (prices.length === 0) return null;
+
+  const title = resolveTitleFromPicked(pickedTitle, attrTexts || [], anchorText || "");
+  if (!title || title.length < 4) return null;
+
+  const baseContext = stripPriceNoise(cardText);
+  const extraContext = (attrTexts || [])
+    .filter((t) => !baseContext.toLowerCase().includes(t.toLowerCase()))
+    .join(" ");
+
+  return {
+    name: title,
+    price: Math.min(...prices),
+    url: resolveUrl(baseUrl, href || ""),
+    context: extraContext ? `${baseContext} ${extraContext}`.trim() : baseContext,
+  };
+}
+
+export function extractProductsFromSnapshot(snapshot, baseUrl) {
+  const products = [];
+  if (!snapshot) return products;
+
+  for (const raw of snapshot.jsonTexts || []) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) continue;
+    try {
+      const payload = JSON.parse(trimmed);
+      products.push(...extractProductsFromJson(payload, baseUrl));
+    } catch {
+      // Ignora JSON inválido
+    }
+  }
+
+  for (const cardData of snapshot.cards || []) {
+    const product = buildProductFromCardData(cardData, baseUrl);
+    if (product) products.push(product);
+  }
+
+  return deduplicateProducts(products);
+}
+
 export function extractProductsFromDocument(doc, baseUrl) {
   const products = [];
   if (!doc) return products;
@@ -336,23 +393,37 @@ export function extractProductsFromDocument(doc, baseUrl) {
     const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
     if (!anchor || isMultiProductWrapper(card)) continue;
 
-    const prices = parseBrlPrices(cardText);
-    if (prices.length === 0) continue;
+    let pickedTitle = "";
+    for (const selector of [
+      "h2",
+      "h3",
+      "h4",
+      "[class*='title' i]",
+      "[class*='name' i]",
+      "[data-testid*='name' i]",
+      "[data-testid*='title' i]",
+    ]) {
+      const el = card.querySelector(selector);
+      if (el) {
+        const txt = stripPriceNoise(getSpacedText(el));
+        if (txt.length >= 4) {
+          pickedTitle = txt;
+          break;
+        }
+      }
+    }
 
-    const title = pickCardTitle(card, anchor);
-    if (!title || title.length < 4) continue;
-
-    const href = anchor.getAttribute("href") || "";
-    const baseContext = stripPriceNoise(cardText);
-    const attrContext = collectAttributeContext(card, anchor)
-      .filter((t) => !baseContext.toLowerCase().includes(t.toLowerCase()))
-      .join(" ");
-    products.push({
-      name: title,
-      price: Math.min(...prices),
-      url: resolveUrl(baseUrl, href),
-      context: attrContext ? `${baseContext} ${attrContext}`.trim() : baseContext,
-    });
+    const product = buildProductFromCardData(
+      {
+        cardText,
+        pickedTitle,
+        anchorText: getSpacedText(anchor),
+        attrTexts: collectAttributeContext(card, anchor),
+        href: anchor.getAttribute("href") || "",
+      },
+      baseUrl
+    );
+    if (product) products.push(product);
   }
 
   return deduplicateProducts(products);
