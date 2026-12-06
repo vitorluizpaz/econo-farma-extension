@@ -30,6 +30,7 @@ const els = {
   pbmActions: document.getElementById("pbm-actions"),
   medCount: document.getElementById("med-count"),
   toggleAddBtn: document.getElementById("toggle-add-btn"),
+  clearMedsBtn: document.getElementById("clear-meds-btn"),
   resetMedsBtn: document.getElementById("reset-meds-btn"),
   addForm: document.getElementById("add-med-form"),
   cancelAddBtn: document.getElementById("cancel-add-btn"),
@@ -126,6 +127,14 @@ function renderMedications() {
   const activeCount = state.medications.filter((m) => m.enabled !== false).length;
   els.medCount.textContent = String(activeCount);
   els.medsList.innerHTML = "";
+
+  if (state.medications.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "meds-empty";
+    empty.textContent = "Receita zerada. Clique em '+ Adicionar' para incluir itens ou em 'Restaurar 8' para voltar à lista padrão.";
+    els.medsList.append(empty);
+    return;
+  }
 
   for (const med of state.medications) {
     const card = document.createElement("div");
@@ -714,6 +723,15 @@ function wireEvents() {
     els.addForm.reset();
   });
 
+  els.clearMedsBtn.addEventListener("click", () => {
+    state.medications = [];
+    state.lastResult = null;
+    saveState();
+    renderMedications();
+    renderResults(null);
+    setStatus("Lista de medicamentos zerada.");
+  });
+
   els.resetMedsBtn.addEventListener("click", () => {
     state.medications = createDefaultMedications();
     saveState();
@@ -761,7 +779,7 @@ async function init() {
   ]);
   if (stored.cep) state.cep = stored.cep;
   if (typeof stored.showAllStores === "boolean") state.showAllStores = stored.showAllStores;
-  if (Array.isArray(stored.medications) && stored.medications.length > 0) {
+  if (Array.isArray(stored.medications)) {
     state.medications = stored.medications.map(enrichMedicationSus);
   }
   if (stored.enabledStores && typeof stored.enabledStores === "object") {

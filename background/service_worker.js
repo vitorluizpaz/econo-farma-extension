@@ -12,9 +12,9 @@ async function ensureDefaults() {
   const updates = {};
   if (!existing.cep) updates.cep = DEFAULT_CEP;
 
-  if (!Array.isArray(existing.medications) || existing.medications.length === 0) {
+  if (!Array.isArray(existing.medications)) {
     updates.medications = createDefaultMedications();
-  } else {
+  } else if (existing.medications.length > 0) {
     updates.medications = existing.medications.map(enrichMedicationSus);
   }
 
