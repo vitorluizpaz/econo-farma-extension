@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FarmaEconomia — Side Panel</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="sp-header">
+      <div>
+        <span class="sp-eyebrow">FarmaEconomia MV3</span>
+        <h1>Comparador de Receitas</h1>
+      </div>
+      <span class="sp-pill">SUS + PBM</span>
+    </header>
+
+    <section class="sp-card">
+      <div class="field-row">
+        <label for="cep-input">CEP de referência</label>
+        <div class="cep-group">
+          <input id="cep-input" type="text" placeholder="88010-000" maxlength="9">
+        </div>
+      </div>
+
+      <div class="stores-block">
+        <div class="block-head">
+          <span>Farmácias consultadas</span>
+        </div>
+        <div id="stores-list" class="stores-list"></div>
+        <div class="pbm-actions">
+          <button id="open-panvel-btn" type="button" class="btn-chip">Abrir Panvel (Login/CEP) ↗</button>
+          <button id="open-raia-btn" type="button" class="btn-chip">Abrir Droga Raia (Login/CEP) ↗</button>
+        </div>
+        <p class="pbm-hint">Faça login na Panvel / Droga Raia uma única vez no seu Chrome para que a extensão capture seus preços já com desconto de laboratório (PBM).</p>
+      </div>
+    </section>
+
+    <section class="sp-card">
+      <div class="block-head">
+        <span>Minha Receita (<strong id="med-count">0</strong> ativos)</span>
+        <div class="head-actions">
+          <button id="toggle-add-btn" type="button" class="btn-link">+ Adicionar</button>
+          <button id="reset-meds-btn" type="button" class="btn-link">Restaurar 8</button>
+        </div>
+      </div>
+
+      <form id="add-med-form" class="add-form is-hidden">
+        <div class="form-grid">
+          <label>Medicamento / Busca *<input id="new-query" type="text" placeholder="ex.: sertralina" required></label>
+          <label>Dosagem (mg)<input id="new-dosage" type="text" placeholder="ex.: 50 ou 37,5"></label>
+          <label>Forma (opcional)<input id="new-form" type="text" placeholder="CR, ER, XR, LP"></label>
+          <label>Comp./Cáps. por caixa<input id="new-count" type="number" min="1" placeholder="30 ou 60"></label>
+          <label>Laboratório (opcional)<input id="new-brand" type="text" placeholder="ex.: Medley"></label>
+          <label>Qtd. caixas<input id="new-qty" type="number" min="1" value="1"></label>
+        </div>
+        <label class="full-label">
+          Disponibilidade no SUS
+          <select id="new-sus-status">
+            <option value="none">Fora da RENAME padrão</option>
+            <option value="variant">Princípio ativo no SUS (outra dosagem/formato)</option>
+            <option value="exact">Fornecido exatamente pelo SUS</option>
+          </select>
+        </label>
+        <label class="full-label">
+          Observação SUS (opcional)
+          <input id="new-sus-detail" type="text" placeholder="ex.: Farmácia Básica 50mg">
+        </label>
+        <div class="form-footer">
+          <button id="cancel-add-btn" type="button" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary btn-sm">Salvar na receita</button>
+        </div>
+      </form>
+
+      <div id="meds-list" class="meds-list"></div>
+    </section>
+
+    <div class="run-bar">
+      <button id="compare-btn" type="button" class="btn-primary btn-full">Comparar Preços Agora</button>
+      <div id="status-box" class="status-box is-hidden"></div>
+    </div>
+
+    <section id="results-card" class="sp-card is-hidden">
+      <div class="block-head">
+        <span>Resultado da Comparação</span>
+        <span id="results-timestamp" class="sp-muted"></span>
+      </div>
+      <div id="summary-kpis" class="sp-kpis"></div>
+      <div id="summary-items" class="summary-items"></div>
+      <div class="report-actions">
+        <button id="open-report-btn" type="button" class="btn-primary">Abrir Comparativo Completo ↗</button>
+        <button id="export-html-btn" type="button" class="btn-secondary">Exportar HTML</button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

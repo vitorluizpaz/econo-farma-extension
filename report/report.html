@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FarmaEconomia — Comparativo Completo</title>
+  <style id="report-style"></style>
+  <style>
+    .ext-topbar {
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 20px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .ext-btn {
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #0f766e;
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .ext-btn:hover { background: #115e59; }
+    .empty-state {
+      max-width: 520px;
+      margin: 64px auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 28px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="ext-topbar no-print">
+    <button id="download-html-btn" type="button" class="ext-btn">Baixar Arquivo HTML</button>
+  </div>
+  <div id="report-root"></div>
+  <script type="module" src="report.js"></script>
+</body>
+</html>

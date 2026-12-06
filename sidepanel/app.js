@@ -1,0 +1,589 @@
+/** Controlador do Side Panel: gerencia receita, consulta VTEX + abas logadas e gera HTML. */
+
+import {
+  ALL_STORES,
+  BROWSER_STORES,
+  DEFAULT_CEP,
+  VTEX_STORES,
+  createCustomMedication,
+  createDefaultMedications,
+} from "../src/core/catalog.js";
+import {
+  extractProductsFromDocument,
+  hasQueryMatch,
+} from "../src/core/dom_extractor.js";
+import {
+  formatCep,
+  matchesBrowserProduct,
+  normalizeCep,
+} from "../src/core/matching.js";
+import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
+import { summarizeQuotes } from "../src/core/summary.js";
+import { findCheapestInVtexStore } from "../src/core/vtex.js";
+
+const els = {
+  cepInput: document.getElementById("cep-input"),
+  storesList: document.getElementById("stores-list"),
+  openPanvelBtn: document.getElementById("open-panvel-btn"),
+  openRaiaBtn: document.getElementById("open-raia-btn"),
+  medCount: document.getElementById("med-count"),
+  toggleAddBtn: document.getElementById("toggle-add-btn"),
+  resetMedsBtn: document.getElementById("reset-meds-btn"),
+  addForm: document.getElementById("add-med-form"),
+  cancelAddBtn: document.getElementById("cancel-add-btn"),
+  newQuery: document.getElementById("new-query"),
+  newDosage: document.getElementById("new-dosage"),
+  newForm: document.getElementById("new-form"),
+  newCount: document.getElementById("new-count"),
+  newBrand: document.getElementById("new-brand"),
+  newQty: document.getElementById("new-qty"),
+  newSusStatus: document.getElementById("new-sus-status"),
+  newSusDetail: document.getElementById("new-sus-detail"),
+  medsList: document.getElementById("meds-list"),
+  compareBtn: document.getElementById("compare-btn"),
+  statusBox: document.getElementById("status-box"),
+  resultsCard: document.getElementById("results-card"),
+  resultsTimestamp: document.getElementById("results-timestamp"),
+  summaryKpis: document.getElementById("summary-kpis"),
+  summaryItems: document.getElementById("summary-items"),
+  openReportBtn: document.getElementById("open-report-btn"),
+  exportHtmlBtn: document.getElementById("export-html-btn"),
+};
+
+let state = {
+  cep: DEFAULT_CEP,
+  medications: createDefaultMedications(),
+  enabledStores: Object.fromEntries(ALL_STORES.map((s) => [s.id, s.defaultEnabled])),
+  lastResult: null,
+};
+
+function setStatus(message, isError = false) {
+  if (!message) {
+    els.statusBox.classList.add("is-hidden");
+    return;
+  }
+  els.statusBox.textContent = message;
+  els.statusBox.classList.toggle("is-error", isError);
+  els.statusBox.classList.remove("is-hidden");
+}
+
+async function saveState() {
+  await chrome.storage.local.set({
+    cep: state.cep,
+    medications: state.medications,
+    enabledStores: state.enabledStores,
+    lastResult: state.lastResult,
+  });
+}
+
+function renderStores() {
+  els.storesList.innerHTML = "";
+  for (const store of ALL_STORES) {
+    const label = document.createElement("label");
+    label.className = "store-check";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = state.enabledStores[store.id] !== false;
+    checkbox.addEventListener("change", () => {
+      state.enabledStores[store.id] = checkbox.checked;
+      saveState();
+    });
+
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = store.name;
+    label.append(checkbox, nameSpan);
+
+    if (store.type === "browser") {
+      const tag = document.createElement("span");
+      tag.className = "store-tag";
+      tag.textContent = "Aba PBM";
+      label.append(tag);
+    }
+    els.storesList.append(label);
+  }
+}
+
+function renderMedications() {
+  const activeCount = state.medications.filter((m) => m.enabled !== false).length;
+  els.medCount.textContent = String(activeCount);
+  els.medsList.innerHTML = "";
+
+  for (const med of state.medications) {
+    const card = document.createElement("div");
+    card.className = med.enabled === false ? "med-item med-item--off" : "med-item";
+
+    const top = document.createElement("div");
+    top.className = "med-top";
+
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = med.enabled !== false;
+    toggle.addEventListener("change", () => {
+      med.enabled = toggle.checked;
+      saveState();
+      renderMedications();
+    });
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "med-title-wrap";
+    const title = document.createElement("div");
+    title.className = "med-title";
+    title.textContent = med.label;
+
+    const badges = document.createElement("div");
+    badges.className = "med-badges";
+    if (med.susInfo) {
+      const susPill = document.createElement("span");
+      susPill.className =
+        med.susInfo.status === "exact"
+          ? "pill pill--exact"
+          : med.susInfo.status === "variant"
+            ? "pill pill--sus"
+            : "pill pill--none";
+      susPill.textContent = med.susInfo.badge;
+      susPill.title = med.susInfo.detail;
+      badges.append(susPill);
+    }
+    if (med.brand) {
+      const brandPill = document.createElement("span");
+      brandPill.className = "pill pill--brand";
+      brandPill.textContent = `Lab: ${med.brand}`;
+      badges.append(brandPill);
+    }
+    titleWrap.append(title, badges);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "del-btn";
+    delBtn.textContent = "×";
+    delBtn.title = "Remover medicamento";
+    delBtn.addEventListener("click", () => {
+      state.medications = state.medications.filter((item) => item.key !== med.key);
+      saveState();
+      renderMedications();
+    });
+
+    top.append(toggle, titleWrap, delBtn);
+
+    const controls = document.createElement("div");
+    controls.className = "med-controls";
+    const qtyLabel = document.createElement("span");
+    qtyLabel.className = "sp-muted";
+    qtyLabel.textContent = "Caixas:";
+
+    const qtyBox = document.createElement("div");
+    qtyBox.className = "qty-box";
+
+    const minusBtn = document.createElement("button");
+    minusBtn.type = "button";
+    minusBtn.className = "qty-btn";
+    minusBtn.textContent = "-";
+    minusBtn.addEventListener("click", () => {
+      med.quantity = Math.max(1, Number(med.quantity || 1) - 1);
+      saveState();
+      renderMedications();
+    });
+
+    const qtyVal = document.createElement("span");
+    qtyVal.className = "qty-val";
+    qtyVal.textContent = String(med.quantity || 1);
+
+    const plusBtn = document.createElement("button");
+    plusBtn.type = "button";
+    plusBtn.className = "qty-btn";
+    plusBtn.textContent = "+";
+    plusBtn.addEventListener("click", () => {
+      med.quantity = Number(med.quantity || 1) + 1;
+      saveState();
+      renderMedications();
+    });
+
+    qtyBox.append(minusBtn, qtyVal, plusBtn);
+    controls.append(qtyLabel, qtyBox);
+    card.append(top, controls);
+    els.medsList.append(card);
+  }
+}
+
+function renderResults(result) {
+  if (!result) {
+    els.resultsCard.classList.add("is-hidden");
+    return;
+  }
+  const summary = summarizeQuotes(result.medications, result.quotesByStore);
+  const dt = new Date(result.generatedAt);
+  els.resultsTimestamp.textContent = dt.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  els.summaryKpis.innerHTML = "";
+  const kpiOpt = document.createElement("div");
+  kpiOpt.className = "sp-kpi";
+  kpiOpt.innerHTML = `<span>Compra combinada</span><strong>${formatBrl(summary.optimalTotal)}</strong>`;
+
+  const kpiSav = document.createElement("div");
+  kpiSav.className = "sp-kpi";
+  kpiSav.innerHTML = `<span>Economia máxima</span><strong>${formatBrl(summary.savingsVsWorst ?? summary.savingsVsBestSingle ?? 0)}</strong>`;
+  els.summaryKpis.append(kpiOpt, kpiSav);
+
+  els.summaryItems.innerHTML = "";
+  for (const med of summary.activeMeds) {
+    const best = summary.bestPerMed[med.key];
+    const row = document.createElement("div");
+    row.className = "sum-row";
+
+    const left = document.createElement("div");
+    const nameDiv = document.createElement("div");
+    nameDiv.textContent = med.label;
+    const storeDiv = document.createElement("div");
+    storeDiv.className = "sum-store";
+    storeDiv.textContent = best ? best.store : "Indisponível";
+    left.append(nameDiv, storeDiv);
+
+    const price = document.createElement("div");
+    price.className = "sum-price";
+    price.textContent = best ? formatBrl(best.price * Number(med.quantity || 1)) : "—";
+
+    row.append(left, price);
+    els.summaryItems.append(row);
+  }
+  els.resultsCard.classList.remove("is-hidden");
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function waitForTabReady(tabId, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    }, timeoutMs);
+
+    function onUpdated(id, info) {
+      if (id === tabId && info.status === "complete") {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        resolve();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+}
+
+async function readExtractedProductsFromTab(tabId, baseUrl) {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => document.documentElement.outerHTML,
+  });
+  const html = results?.[0]?.result || "";
+  if (!html) return [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return extractProductsFromDocument(doc, baseUrl);
+}
+
+async function waitForSearchResultsInTab(tabId, store, query) {
+  const deadline = Date.now() + 9500;
+  let last = [];
+  while (Date.now() < deadline) {
+    last = await readExtractedProductsFromTab(tabId, store.baseUrl);
+    if (hasQueryMatch(last, query)) {
+      await sleep(900);
+      return readExtractedProductsFromTab(tabId, store.baseUrl);
+    }
+    await sleep(550);
+  }
+  return last;
+}
+
+async function submitSearchViaInputInTab(tabId, store, query) {
+  const navPromise = waitForTabReady(tabId, 12000);
+  await chrome.tabs.update(tabId, { url: store.baseUrl });
+  await navPromise;
+  await sleep(1400);
+
+  const submitted = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [query],
+    func: (searchText) => {
+      const selectors = [
+        "input[type='search']",
+        "input[name='w']",
+        "input[name='termoPesquisa']",
+        "input[name*='busca' i]",
+        "input[id*='search' i]",
+        "input[id*='busca' i]",
+        "input[placeholder*='busca' i]",
+        "input[placeholder*='procur' i]",
+        "input[placeholder*='pesquis' i]",
+        "input[placeholder*='medicament' i]",
+        "input[placeholder*='o que' i]",
+        "[role='search'] input",
+        "header input[type='text']",
+        "header input:not([type='hidden'])",
+      ];
+
+      function visible(el) {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && !el.disabled;
+      }
+
+      for (const sel of selectors) {
+        for (const field of document.querySelectorAll(sel)) {
+          if (!visible(field)) continue;
+          field.focus();
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+          if (setter) setter.call(field, searchText);
+          else field.value = searchText;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+
+          const form = field.closest("form");
+          field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+          if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
+
+          const btnSelectors = [
+            "button[type='submit']",
+            "button[aria-label*='buscar' i]",
+            "button[aria-label*='pesquis' i]",
+            "[class*='search' i] button",
+          ];
+          for (const bsel of btnSelectors) {
+            for (const btn of document.querySelectorAll(bsel)) {
+              if (visible(btn)) {
+                btn.click();
+                return true;
+              }
+            }
+          }
+          return true;
+        }
+      }
+      return false;
+    },
+  });
+
+  if (!submitted?.[0]?.result) return [];
+  return waitForSearchResultsInTab(tabId, store, query);
+}
+
+async function queryBrowserStoreInTab(store, medications) {
+  const tab = await chrome.tabs.create({ url: store.baseUrl, active: false });
+  const quotes = {};
+  const pageCache = new Map();
+  let useInputOnly = false;
+
+  try {
+    await waitForTabReady(tab.id, 12000);
+    for (const spec of medications) {
+      setStatus(`Consultando ${spec.label} em ${store.name} (sessão do Chrome)...`);
+      const terms = [];
+      if (spec.browserQuery) terms.push(spec.browserQuery);
+      if (spec.query && !terms.includes(spec.query)) terms.push(spec.query);
+
+      let matched = [];
+      for (const term of terms) {
+        if (!pageCache.has(term)) {
+          let extracted = [];
+          if (!useInputOnly) {
+            const url = store.searchTemplate.replace("{query}", encodeURIComponent(term));
+            const ready = waitForTabReady(tab.id, 12000);
+            await chrome.tabs.update(tab.id, { url });
+            await ready;
+            extracted = await waitForSearchResultsInTab(tab.id, store, term);
+          }
+          if (!hasQueryMatch(extracted, term)) {
+            useInputOnly = true;
+            extracted = await submitSearchViaInputInTab(tab.id, store, term);
+          }
+          pageCache.set(term, extracted);
+        }
+
+        const products = pageCache.get(term) || [];
+        matched = products.filter((p) => matchesBrowserProduct(p, spec));
+        if (matched.length > 0) break;
+      }
+
+      if (matched.length > 0) {
+        const cheapest = matched.reduce((best, cur) => (cur.price < best.price ? cur : best));
+        quotes[spec.key] = {
+          store: store.name,
+          medicationKey: spec.key,
+          productName: cheapest.name,
+          price: cheapest.price,
+          seller: "browser-pbm",
+          url: cheapest.url,
+        };
+      }
+    }
+  } finally {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+  return quotes;
+}
+
+async function runComparison() {
+  let cep;
+  try {
+    cep = normalizeCep(els.cepInput.value);
+  } catch (err) {
+    setStatus(err.message, true);
+    return;
+  }
+  state.cep = cep;
+  els.cepInput.value = formatCep(cep);
+
+  const activeMeds = state.medications.filter((m) => m.enabled !== false && Number(m.quantity || 0) > 0);
+  if (activeMeds.length === 0) {
+    setStatus("Selecione ou adicione pelo menos um medicamento ativo.", true);
+    return;
+  }
+
+  const activeVtex = VTEX_STORES.filter((s) => state.enabledStores[s.id] !== false);
+  const activeBrowser = BROWSER_STORES.filter((s) => state.enabledStores[s.id] !== false);
+  if (activeVtex.length === 0 && activeBrowser.length === 0) {
+    setStatus("Marque pelo menos uma farmácia para consultar.", true);
+    return;
+  }
+
+  els.compareBtn.disabled = true;
+  const quotesByStore = {};
+
+  try {
+    if (activeVtex.length > 0) {
+      setStatus(`Consultando ${activeVtex.map((s) => s.name).join(", ")}...`);
+      const vtexResults = await Promise.all(
+        activeVtex.map(async (store) => [store.name, await findCheapestInVtexStore(store, activeMeds, cep)])
+      );
+      for (const [name, storeQuotes] of vtexResults) {
+        quotesByStore[name] = storeQuotes;
+      }
+    }
+
+    for (const bStore of activeBrowser) {
+      quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, activeMeds);
+    }
+
+    state.lastResult = {
+      cep,
+      generatedAt: new Date().toISOString(),
+      medications: state.medications,
+      quotesByStore,
+    };
+    await saveState();
+    renderResults(state.lastResult);
+    setStatus("Comparação concluída com sucesso!");
+  } catch (err) {
+    setStatus(`Erro durante a consulta: ${err.message}`, true);
+  } finally {
+    els.compareBtn.disabled = false;
+  }
+}
+
+function downloadComparisonHtml() {
+  if (!state.lastResult) return;
+  const html = buildComparisonHtml(
+    state.lastResult.medications,
+    state.lastResult.quotesByStore,
+    state.lastResult.cep,
+    new Date(state.lastResult.generatedAt)
+  );
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `comparacao_precos_${dateTag}.html`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function wireEvents() {
+  els.cepInput.addEventListener("blur", () => {
+    try {
+      state.cep = normalizeCep(els.cepInput.value);
+      els.cepInput.value = formatCep(state.cep);
+      saveState();
+      setStatus("");
+    } catch {
+      // Usuário pode estar editando
+    }
+  });
+
+  els.openPanvelBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: "https://www.panvel.com" });
+  });
+  els.openRaiaBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: "https://www.drogaraia.com.br" });
+  });
+
+  els.toggleAddBtn.addEventListener("click", () => {
+    els.addForm.classList.toggle("is-hidden");
+  });
+  els.cancelAddBtn.addEventListener("click", () => {
+    els.addForm.classList.add("is-hidden");
+    els.addForm.reset();
+  });
+
+  els.resetMedsBtn.addEventListener("click", () => {
+    state.medications = createDefaultMedications();
+    saveState();
+    renderMedications();
+    setStatus("Lista padrão (8 medicamentos) restaurada.");
+  });
+
+  els.addForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    try {
+      const med = createCustomMedication({
+        query: els.newQuery.value,
+        dosageMg: els.newDosage.value,
+        form: els.newForm.value,
+        expectedCount: els.newCount.value,
+        brand: els.newBrand.value,
+        quantity: els.newQty.value,
+        susStatus: els.newSusStatus.value,
+        susDetail: els.newSusDetail.value,
+      });
+      state.medications.push(med);
+      saveState();
+      renderMedications();
+      els.addForm.reset();
+      els.newQty.value = "1";
+      els.addForm.classList.add("is-hidden");
+      setStatus(`"${med.label}" adicionado à receita.`);
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+
+  els.compareBtn.addEventListener("click", runComparison);
+  els.openReportBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL("report/report.html") });
+  });
+  els.exportHtmlBtn.addEventListener("click", downloadComparisonHtml);
+}
+
+async function init() {
+  const stored = await chrome.storage.local.get(["cep", "medications", "enabledStores", "lastResult"]);
+  if (stored.cep) state.cep = stored.cep;
+  if (Array.isArray(stored.medications) && stored.medications.length > 0) {
+    state.medications = stored.medications;
+  }
+  if (stored.enabledStores && typeof stored.enabledStores === "object") {
+    state.enabledStores = { ...state.enabledStores, ...stored.enabledStores };
+  }
+  if (stored.lastResult) state.lastResult = stored.lastResult;
+
+  els.cepInput.value = formatCep(state.cep);
+  renderStores();
+  renderMedications();
+  renderResults(state.lastResult);
+  wireEvents();
+}
+
+init();

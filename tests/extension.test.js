@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  ALL_STORES,
+  createCustomMedication,
+  createDefaultMedications,
+} from "../src/core/catalog.js";
+import {
+  extractProductsFromDocument,
+  extractProductsFromJson,
+  hasQueryMatch,
+  parseBrlPrices,
+} from "../src/core/dom_extractor.js";
+import {
+  formatCep,
+  hasConflictingPackOrDosage,
+  matchesBrowserProduct,
+  matchesSpec,
+  normalizeCep,
+} from "../src/core/matching.js";
+import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
+import { summarizeQuotes } from "../src/core/summary.js";
+import { findCheapestInVtexStore } from "../src/core/vtex.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.background.type, "module");
+  assert.ok(manifest.permissions.includes("sidePanel"));
+  assert.ok(manifest.permissions.includes("storage"));
+  assert.ok(manifest.host_permissions.some((h) => h.includes("panvel.com")));
+  assert.ok(manifest.host_permissions.some((h) => h.includes("drogaraia.com.br")));
+
+  for (const size of ["16", "48", "128"]) {
+    const iconPath = path.join(ROOT, manifest.icons[size]);
+    assert.ok(fs.existsSync(iconPath), `Falta ícone ${iconPath}`);
+    assert.ok(fs.statSync(iconPath).size > 50);
+  }
+});
+
+test("catálogo padrão inclui os 8 medicamentos com marcação SUS e Medley", () => {
+  const meds = createDefaultMedications();
+  assert.equal(meds.length, 8);
+  const byKey = Object.fromEntries(meds.map((m) => [m.key, m]));
+
+  assert.equal(byKey.pregabalina_150_30.brand, "Medley");
+  assert.equal(byKey.pregabalina_150_30.expectedCount, 30);
+  assert.equal(byKey.carbolitium_cr_450_60.susInfo.status, "variant");
+  assert.equal(byKey.divalcon_er_500_60.susInfo.status, "variant");
+  assert.equal(byKey.quera_lp_0375_30.susInfo.status, "variant");
+  assert.equal(byKey.aristab_10_60.susInfo.status, "none");
+  assert.equal(byKey.velija_60_60.susInfo.status, "none");
+  assert.equal(ALL_STORES.length, 6);
+});
+
+test("normalizeCep e formatCep validam e formatam CEP", () => {
+  assert.equal(normalizeCep("88010-000"), "88010000");
+  assert.equal(formatCep("88010000"), "88010-000");
+  assert.throws(() => normalizeCep("1234"), /CEP inválido/);
+});
+
+test("matching bloqueia 30cps vs 60cps, promoções de 60% e marcas diferentes de Medley", () => {
+  const byKey = Object.fromEntries(createDefaultMedications().map((m) => [m.key, m]));
+
+  assert.ok(matchesSpec("Carbolitium CR 450mg 60 Comprimidos", byKey.carbolitium_cr_450_60));
+  assert.ok(!matchesSpec("Carbolitium CR 450mg 30 Comprimidos 60% desconto", byKey.carbolitium_cr_450_60));
+  assert.ok(!matchesSpec("Carbolitium CR 450mg 30 Comprimidos Retire em 60 minutos", byKey.carbolitium_cr_450_60));
+  assert.ok(!matchesSpec("Carbolitium 300mg 60 Comprimidos", byKey.carbolitium_cr_450_60));
+
+  assert.ok(
+    !matchesBrowserProduct(
+      {
+        name: "Carbolitium CR 450mg 30 Comprimidos",
+        context: "Carbolitium CR 450mg 30 Comprimidos 60 minutos",
+        price: 58.9,
+        url: "https://www.panvel.com/p/30",
+      },
+      byKey.carbolitium_cr_450_60
+    )
+  );
+  assert.ok(hasConflictingPackOrDosage("Carbolitium 450mg 30cps", byKey.carbolitium_cr_450_60));
+
+  assert.ok(matchesSpec("Pregabalina 150mg 30 Cápsulas Duras Medley", byKey.pregabalina_150_30));
+  assert.ok(!matchesSpec("Pregabalina Teuto 150mg 30 Cápsulas", byKey.pregabalina_150_30));
+  assert.ok(!matchesSpec("Pregabalina 150mg 60 Cápsulas Medley", byKey.pregabalina_150_30));
+
+  const custom = createCustomMedication({
+    query: "sertralina",
+    dosageMg: "50",
+    expectedCount: 30,
+    brand: "Eurofarma",
+    susStatus: "none",
+  });
+  assert.ok(matchesSpec("Cloridrato de Sertralina 50mg 30 Comprimidos Eurofarma", custom));
+  assert.ok(!matchesSpec("Sertralina 100mg 30 Comprimidos Eurofarma", custom));
+});
+
+test("parseBrlPrices e extractProductsFromJson ignoram parcelas e ofertas promocionais", () => {
+  assert.deepEqual(
+    parseBrlPrices("De R$ 150,00 Por R$ 106,99 em 3x de R$ 35,66 Economize R$ 43,01"),
+    [150.0, 106.99]
+  );
+
+  const jsonProducts = extractProductsFromJson(
+    {
+      props: {
+        pageProps: {
+          products: [
+            {
+              name: "Velija 60mg 60 Cápsulas",
+              bestPrice: 180.99,
+              url: "/velija-60mg-60-capsulas",
+            },
+          ],
+        },
+      },
+    },
+    "https://www.drogaraia.com.br"
+  );
+  assert.equal(jsonProducts.length, 1);
+  assert.equal(jsonProducts[0].price, 180.99);
+  assert.equal(jsonProducts[0].url, "https://www.drogaraia.com.br/velija-60mg-60-capsulas");
+  assert.ok(hasQueryMatch(jsonProducts, "velija 60"));
+});
+
+test("extractProductsFromDocument ignora header/nav e wrappers multi-produto", () => {
+  function makeEl({ tagName, textContent, attrs = {}, children = [], closestTags = [] }) {
+    return {
+      tagName: tagName.toUpperCase(),
+      textContent,
+      children,
+      _attrs: attrs,
+      getAttribute(name) {
+        return this._attrs[name] ?? null;
+      },
+      closest(sel) {
+        const wanted = sel.split(",").map((s) => s.trim().toLowerCase());
+        return wanted.some((w) => closestTags.includes(w)) ? {} : null;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const parts = sel.split(",").map((s) => s.trim().toLowerCase());
+        const visit = (node) => {
+          for (const child of node.children || []) {
+            const t = child.tagName.toLowerCase();
+            if (
+              parts.some((p) => {
+                if (p === t) return true;
+                if (p === "a[href]") return t === "a" && Boolean(child.getAttribute("href"));
+                if (p === "h2" || p === "h3" || p === "h4") return t === p;
+                return false;
+              })
+            ) {
+              out.push(child);
+            }
+            visit(child);
+          }
+        };
+        visit(this);
+        return out;
+      },
+    };
+  }
+
+  const link30 = makeEl({
+    tagName: "a",
+    textContent: "Carbolitium CR 450mg 30cp",
+    attrs: { href: "/p/30" },
+  });
+  const card30 = makeEl({
+    tagName: "div",
+    textContent: "Carbolitium CR 450mg 30cp R$ 59,90",
+    children: [link30],
+  });
+
+  const link60 = makeEl({
+    tagName: "a",
+    textContent: "Carbolitium CR 450mg 60cp",
+    attrs: { href: "/p/60" },
+  });
+  const card60 = makeEl({
+    tagName: "div",
+    textContent: "Carbolitium CR 450mg 60cp R$ 112,90",
+    children: [link60],
+  });
+
+  const multiWrapper = makeEl({
+    tagName: "div",
+    textContent: "Carbolitium CR 450mg 30cp R$ 59,90 Carbolitium CR 450mg 60cp R$ 112,90",
+    children: [card30, card60],
+  });
+
+  const headerCard = makeEl({
+    tagName: "div",
+    textContent: "Frete grátis R$ 150,00",
+    children: [makeEl({ tagName: "a", textContent: "Frete", attrs: { href: "/frete" }, closestTags: ["header"] })],
+    closestTags: ["header"],
+  });
+
+  const fakeDoc = {
+    querySelectorAll(sel) {
+      if (sel.includes("script")) return [];
+      return [headerCard, multiWrapper, card30, card60];
+    },
+  };
+
+  const products = extractProductsFromDocument(fakeDoc, "https://www.panvel.com");
+  assert.equal(products.length, 2);
+  assert.deepEqual(
+    products.map((p) => p.price),
+    [59.9, 112.9]
+  );
+});
+
+test("findCheapestInVtexStore considera campo brand e simulação regional", async () => {
+  const meds = createDefaultMedications().filter((m) => m.key === "pregabalina_150_30");
+  const store = ALL_STORES[0];
+
+  const mockFetch = async (url) => {
+    if (url.includes("/regions")) {
+      return { ok: true, status: 200, json: async () => [{ sellers: [{ id: "flp1" }] }] };
+    }
+    if (url.includes("/products/search")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            productName: "Pregabalina 150mg Com 30 Capsulas Teuto",
+            brand: "Teuto",
+            link: "/preg-teuto/p",
+            items: [{ itemId: "1", sellers: [] }],
+          },
+          {
+            productName: "Pregabalina 150mg Com 30 Capsulas Generico",
+            brand: "Medley",
+            link: "/preg-medley/p",
+            items: [{ itemId: "2", sellers: [] }],
+          },
+        ],
+      };
+    }
+    if (url.includes("/simulation")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [{ seller: "flp1", availability: "available", sellingPrice: 6157 }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const quotes = await findCheapestInVtexStore(store, meds, "88010-000", mockFetch);
+  assert.equal(quotes.pregabalina_150_30.price, 61.57);
+  assert.equal(quotes.pregabalina_150_30.seller, "flp1");
+});
+
+test("summarizeQuotes e buildComparisonHtml calculam totais, SUS e sanitizam HTML", () => {
+  const meds = createDefaultMedications().slice(0, 2);
+  meds[0].quantity = 2;
+  const quotesByStore = {
+    "Farmácia A": {
+      [meds[0].key]: {
+        store: "Farmácia A",
+        medicationKey: meds[0].key,
+        productName: "Carbolitium <script>alert(1)</script>",
+        price: 100.0,
+        seller: "1",
+        url: "https://a.example/1",
+      },
+      [meds[1].key]: {
+        store: "Farmácia A",
+        medicationKey: meds[1].key,
+        productName: "Divalcon",
+        price: 180.0,
+        seller: "1",
+        url: "javascript:alert(1)",
+      },
+    },
+    "Farmácia B": {
+      [meds[0].key]: {
+        store: "Farmácia B",
+        medicationKey: meds[0].key,
+        productName: "Carbolitium B",
+        price: 110.0,
+        seller: "1",
+        url: "https://b.example/1",
+      },
+    },
+  };
+
+  const summary = summarizeQuotes(meds, quotesByStore);
+  assert.equal(summary.optimalTotal, 380.0);
+  assert.equal(summary.storeTotals["Farmácia A"].total, 380.0);
+  assert.equal(summary.storeTotals["Farmácia B"].complete, false);
+  assert.equal(formatBrl(1234.5), "R$ 1.234,50");
+
+  const html = buildComparisonHtml(meds, quotesByStore, "88010000", new Date("2026-12-06T15:00:00Z"));
+  assert.ok(html.includes("88010-000"));
+  assert.ok(html.includes("Medicamentos e Cobertura no SUS (RENAME 2024 / CEAF-SC)"));
+  assert.ok(html.includes("SUS • Princípio ativo (300mg)"));
+  assert.ok(!html.includes("<script>alert(1)</script>"));
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!html.includes("javascript:alert(1)"));
+});

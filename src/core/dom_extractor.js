@@ -1,0 +1,293 @@
+/** Extrator de produtos via JSON-LD, __NEXT_DATA__ e cards DOM (Panvel / Droga Raia). */
+
+const INSTALLMENT_RE = /\d+\s*x\s*(?:de\s*)?R\$\s*[\d.,]+/gi;
+const PROMO_PRICE_NOISE_RE =
+  /(?:economize|desconto(?:\s+de)?|cashback|ganhe|frete(?:\s+gr[aá]tis)?(?:\s+a\s+partir|\s+acima)?(?:\s+de)?)\s*R\$\s*[\d.,]+/gi;
+const BRL_PRICE_RE = /R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/g;
+
+export function parseBrlPrices(text) {
+  const normalized = String(text || "")
+    .replace(/(\d)\s*,\s*(\d{2})\b/g, "$1,$2")
+    .replace(/(\d)\s*\.\s*(\d{3})\b/g, "$1.$2");
+  const cleaned = normalized
+    .replace(INSTALLMENT_RE, " ")
+    .replace(PROMO_PRICE_NOISE_RE, " ");
+
+  const prices = [];
+  for (const match of cleaned.matchAll(BRL_PRICE_RE)) {
+    const val = Number(match[1].replace(/\./g, "").replace(",", "."));
+    if (Number.isFinite(val) && val > 0) {
+      prices.push(Number(val.toFixed(2)));
+    }
+  }
+  return prices;
+}
+
+function coercePrice(value) {
+  if (typeof value === "boolean" || value == null) return null;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Number(value.toFixed(2));
+  }
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (text.includes("R$")) {
+      const prices = parseBrlPrices(text);
+      return prices.length > 0 ? prices[0] : null;
+    }
+    const normalized = text.includes(",") ? text.replace(/\./g, "").replace(",", ".") : text;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed > 0 ? Number(parsed.toFixed(2)) : null;
+  }
+  return null;
+}
+
+function extractOfferPrice(node) {
+  for (const key of ["bestPrice", "priceTo", "sellingPrice", "lowPrice", "price", "value"]) {
+    if (key in node) {
+      const price = coercePrice(node[key]);
+      if (price != null) return price;
+    }
+  }
+  const offers = node.offers;
+  if (Array.isArray(offers)) {
+    const prices = offers
+      .filter((o) => o && typeof o === "object")
+      .map(extractOfferPrice)
+      .filter((p) => p != null);
+    return prices.length > 0 ? Math.min(...prices) : null;
+  }
+  if (offers && typeof offers === "object") {
+    return extractOfferPrice(offers);
+  }
+  return null;
+}
+
+function resolveUrl(baseUrl, rawUrl) {
+  if (!rawUrl) return baseUrl;
+  try {
+    return new URL(String(rawUrl).replace(/^\/+/, ""), `${baseUrl.replace(/\/+$/, "")}/`).toString();
+  } catch {
+    return baseUrl;
+  }
+}
+
+export function extractProductsFromJson(payload, baseUrl) {
+  const products = [];
+
+  function walk(node) {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+
+    const name = node.name || node.productName || node.title;
+    const price = extractOfferPrice(node);
+    const rawUrl = node.url || node.link || node.canonicalUrl || node.urlKey || "";
+    if (typeof name === "string" && name.trim() && price != null) {
+      products.push({
+        name: name.replace(/\s+/g, " ").trim(),
+        price,
+        url: resolveUrl(baseUrl, rawUrl),
+        context: "",
+      });
+    }
+    for (const child of Object.values(node)) {
+      walk(child);
+    }
+  }
+
+  walk(payload);
+  return products;
+}
+
+function validProductHref(href) {
+  const cleaned = String(href || "").trim();
+  if (!cleaned || /^(#|javascript:|tel:|mailto:)/i.test(cleaned)) return "";
+  return cleaned;
+}
+
+function stripPriceNoise(text) {
+  return String(text || "")
+    .replace(INSTALLMENT_RE, " ")
+    .replace(PROMO_PRICE_NOISE_RE, " ")
+    .replace(BRL_PRICE_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pickCardTitle(card, anchor) {
+  const titleSelectors = [
+    "h2",
+    "h3",
+    "h4",
+    "[class*='title' i]",
+    "[class*='name' i]",
+    "[data-testid*='name' i]",
+    "[data-testid*='title' i]",
+  ];
+  for (const selector of titleSelectors) {
+    const el = card.querySelector(selector);
+    if (el) {
+      const txt = stripPriceNoise(el.textContent || "");
+      if (txt.length >= 4) return txt;
+    }
+  }
+  for (const attr of ["title", "aria-label"]) {
+    const val = (anchor.getAttribute(attr) || "").trim();
+    if (val.length >= 4) return val.replace(/\s+/g, " ");
+  }
+  const imgs = card.querySelectorAll("img[alt]");
+  for (const img of imgs) {
+    const alt = (img.getAttribute("alt") || "").trim();
+    if (alt.length >= 6) return alt.replace(/\s+/g, " ");
+  }
+  return stripPriceNoise(anchor.textContent || "");
+}
+
+function hasDisjointPricedLinks(card) {
+  const hrefs = new Set();
+  for (const a of card.querySelectorAll("a[href]")) {
+    const valid = validProductHref(a.getAttribute("href"));
+    if (valid) hrefs.add(valid);
+  }
+  if (hrefs.size < 2) return false;
+
+  const leafHrefs = new Set();
+  let leafBlocks = 0;
+  const candidates = card.querySelectorAll("article, li, div, section, a[href]");
+  for (const cand of candidates) {
+    if (!(cand.textContent || "").includes("R$")) continue;
+    const ownHrefs = new Set();
+    if (cand.tagName === "A") {
+      const h = validProductHref(cand.getAttribute("href"));
+      if (h) ownHrefs.add(h);
+    } else {
+      for (const a of cand.querySelectorAll("a[href]")) {
+        const h = validProductHref(a.getAttribute("href"));
+        if (h) ownHrefs.add(h);
+      }
+    }
+    if (ownHrefs.size === 0) continue;
+
+    let hasSmaller = false;
+    for (const desc of cand.querySelectorAll("article, li, div, section, a[href]")) {
+      if (!(desc.textContent || "").includes("R$")) continue;
+      if (desc.tagName === "A") {
+        if (validProductHref(desc.getAttribute("href"))) {
+          hasSmaller = true;
+          break;
+        }
+      } else {
+        for (const a of desc.querySelectorAll("a[href]")) {
+          if (validProductHref(a.getAttribute("href"))) {
+            hasSmaller = true;
+            break;
+          }
+        }
+        if (hasSmaller) break;
+      }
+    }
+    if (!hasSmaller) {
+      leafBlocks += 1;
+      for (const h of ownHrefs) leafHrefs.add(h);
+      if (leafBlocks >= 2 && leafHrefs.size >= 2) return true;
+    }
+  }
+  return false;
+}
+
+function directPriceChildrenCount(container) {
+  let count = 0;
+  for (const child of container.children || []) {
+    const tag = child.tagName;
+    if (tag !== "ARTICLE" && tag !== "LI" && tag !== "DIV" && tag !== "A") continue;
+    const txt = child.textContent || "";
+    if (txt.includes("R$") && (tag === "A" || child.querySelector("a[href]"))) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function isMultiProductWrapper(card) {
+  if (
+    card.querySelectorAll("article, li").length >= 2 ||
+    card.querySelectorAll("h2, h3").length >= 2
+  ) {
+    return true;
+  }
+  if (directPriceChildrenCount(card) >= 2) return true;
+  for (const child of card.children || []) {
+    const tag = child.tagName;
+    if ((tag === "DIV" || tag === "UL" || tag === "SECTION") && directPriceChildrenCount(child) >= 2) {
+      return true;
+    }
+  }
+  return hasDisjointPricedLinks(card);
+}
+
+export function deduplicateProducts(products) {
+  const seen = new Set();
+  const unique = [];
+  for (const prod of products) {
+    const key = `${prod.name.toLowerCase()}|${prod.price}|${prod.url}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(prod);
+    }
+  }
+  return unique;
+}
+
+export function extractProductsFromDocument(doc, baseUrl) {
+  const products = [];
+  if (!doc) return products;
+
+  const scripts = doc.querySelectorAll("script#__NEXT_DATA__, script[type*='ld+json' i]");
+  for (const script of scripts) {
+    const raw = (script.textContent || "").trim();
+    if (!raw) continue;
+    try {
+      const payload = JSON.parse(raw);
+      products.push(...extractProductsFromJson(payload, baseUrl));
+    } catch {
+      // Ignora JSON inválido
+    }
+  }
+
+  for (const card of doc.querySelectorAll("article, li, div, a[href]")) {
+    if (card.closest("header, nav, footer")) continue;
+    const cardText = (card.textContent || "").replace(/\s+/g, " ").trim();
+    if (!cardText.includes("R$") || cardText.length > 1200) continue;
+
+    const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
+    if (!anchor || isMultiProductWrapper(card)) continue;
+
+    const prices = parseBrlPrices(cardText);
+    if (prices.length === 0) continue;
+
+    const title = pickCardTitle(card, anchor);
+    if (!title || title.length < 4) continue;
+
+    const href = anchor.getAttribute("href") || "";
+    products.push({
+      name: title,
+      price: Math.min(...prices),
+      url: resolveUrl(baseUrl, href),
+      context: stripPriceNoise(cardText),
+    });
+  }
+
+  return deduplicateProducts(products);
+}
+
+export function hasQueryMatch(products, query) {
+  const qToken = String(query || "").trim().toLowerCase().split(/\s+/)[0];
+  if (!qToken) return false;
+  return products.some(
+    (p) =>
+      String(p.name || "").toLowerCase().includes(qToken) ||
+      String(p.context || "").toLowerCase().includes(qToken)
+  );
+}

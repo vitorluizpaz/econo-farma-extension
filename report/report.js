@@ -1,0 +1,77 @@
+/** Renderiza o relatório comparativo salvo em chrome.storage.local na aba da extensão. */
+
+import {
+  REPORT_CSS,
+  buildComparisonHtml,
+  buildReportMainHtml,
+} from "../src/core/report_html.js";
+
+function wireReportFilters() {
+  const input = document.getElementById("med-filter");
+  const susSelect = document.getElementById("sus-filter");
+  const printBtn = document.getElementById("print-btn");
+
+  function applyFilters() {
+    const term = input ? input.value.trim().toLowerCase() : "";
+    const susMode = susSelect ? susSelect.value : "all";
+    document.querySelectorAll("[data-med-row]").forEach((el) => {
+      const name = el.getAttribute("data-med-name") || "";
+      const susStatus = el.getAttribute("data-sus-status") || "none";
+      const matchesTerm = term === "" || name.includes(term);
+      const matchesSus =
+        susMode === "all" ||
+        (susMode === "sus" && (susStatus === "exact" || susStatus === "variant")) ||
+        (susMode === "none" && susStatus === "none");
+      el.classList.toggle("is-hidden", !(matchesTerm && matchesSus));
+    });
+  }
+
+  if (input) input.addEventListener("input", applyFilters);
+  if (susSelect) susSelect.addEventListener("change", applyFilters);
+  if (printBtn) printBtn.addEventListener("click", () => window.print());
+}
+
+async function render() {
+  document.getElementById("report-style").textContent = REPORT_CSS;
+  const root = document.getElementById("report-root");
+  const { lastResult } = await chrome.storage.local.get("lastResult");
+
+  if (!lastResult) {
+    root.innerHTML = `
+      <div class="empty-state">
+        <h2>Nenhuma comparação encontrada ainda</h2>
+        <p>Abra o painel lateral da extensão FarmaEconomia e clique em <strong>Comparar Preços Agora</strong>.</p>
+      </div>`;
+    return;
+  }
+
+  root.innerHTML = buildReportMainHtml(
+    lastResult.medications,
+    lastResult.quotesByStore,
+    lastResult.cep,
+    new Date(lastResult.generatedAt)
+  );
+  wireReportFilters();
+
+  const downloadBtn = document.getElementById("download-html-btn");
+  downloadBtn?.addEventListener("click", () => {
+    const html = buildComparisonHtml(
+      lastResult.medications,
+      lastResult.quotesByStore,
+      lastResult.cep,
+      new Date(lastResult.generatedAt)
+    );
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `comparacao_precos_${dateTag}.html`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
+render();

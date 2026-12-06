@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "FarmaEconomia — Comparador de Receitas",
+  "version": "0.1.0",
+  "description": "Compare o preço da sua receita inteira por CEP entre farmácias brasileiras, aproveite seu login PBM (Panvel/Droga Raia) e identifique cobertura no SUS.",
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.drogariacatarinense.com.br/*",
+    "https://www.precopopular.com.br/*",
+    "https://www.saojoaofarmacias.com.br/*",
+    "https://www.paguemenos.com.br/*",
+    "https://www.panvel.com/*",
+    "https://www.drogaraia.com.br/*"
+  ],
+  "background": {
+    "service_worker": "background/service_worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "action": {
+    "default_title": "Abrir FarmaEconomia"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
