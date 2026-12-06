@@ -25,8 +25,12 @@ async function ensureDefaults() {
     updates.enabledStores = { ...defaultStores, ...existing.enabledStores };
   }
 
-  await chrome.storage.local.set(updates);
+  if (Object.keys(updates).length > 0) {
+    await chrome.storage.local.set(updates);
+  }
 }
+
+chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});

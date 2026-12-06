@@ -1,5 +1,6 @@
 /** Renderiza o relatório comparativo salvo em chrome.storage.local na aba da extensão. */
 
+import { formatCep } from "../src/core/matching.js";
 import {
   REPORT_CSS,
   buildComparisonHtml,
@@ -10,6 +11,7 @@ function wireReportFilters() {
   const input = document.getElementById("med-filter");
   const susSelect = document.getElementById("sus-filter");
   const printBtn = document.getElementById("print-btn");
+  const topPrintBtn = document.getElementById("top-print-btn");
 
   function applyFilters() {
     const term = input ? input.value.trim().toLowerCase() : "";
@@ -30,6 +32,7 @@ function wireReportFilters() {
   if (input) input.addEventListener("input", applyFilters);
   if (susSelect) susSelect.addEventListener("change", applyFilters);
   if (printBtn) printBtn.addEventListener("click", () => window.print());
+  if (topPrintBtn) topPrintBtn.addEventListener("click", () => window.print());
 }
 
 async function render() {
@@ -45,6 +48,8 @@ async function render() {
       </div>`;
     return;
   }
+
+  document.title = `Comparativo_Medicamentos_CEP_${formatCep(lastResult.cep)}`;
 
   root.innerHTML = buildReportMainHtml(
     lastResult.medications,

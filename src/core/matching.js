@@ -9,11 +9,30 @@ const EXPLICIT_PACK_RE = new RegExp(
   "gi"
 );
 
-const DOSAGE_UNIT_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|ui|ml|g)\b/gi;
+const DOSAGE_UNIT_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ui|ml|g)\b/gi;
+const COMPOUND_FIRST_WORDS = new Set([
+  "acido",
+  "vitamina",
+  "complexo",
+  "cloreto",
+  "sulfato",
+  "oxido",
+  "hidroxido",
+  "carbonato",
+  "bicarbonato",
+  "nitrato",
+]);
+
+export function stripAccents(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\u03bc/g, "µ");
+}
 
 function normalizeDosageUnit(rawUnit) {
   const unit = String(rawUnit || "mg").toLowerCase();
-  return unit === "µg" || unit === "ug" ? "mcg" : unit;
+  return unit === "µg" || unit === "\u03bcg" || unit === "ug" ? "mcg" : unit;
 }
 
 function unitPatternFragment(unit) {
@@ -48,8 +67,8 @@ export function escapeRegex(value) {
 
 export function normalizeCep(cep) {
   const digits = String(cep || "").replace(/\D/g, "");
-  if (digits.length !== 8) {
-    throw new Error(`CEP inválido: "${cep}". Informe 8 dígitos (ex.: 88010-000).`);
+  if (digits.length !== 8 || Number(digits) < 1000000) {
+    throw new Error(`CEP inválido: "${cep}". Informe um CEP válido de 8 dígitos (ex.: 80540-180).`);
   }
   return digits;
 }
@@ -137,20 +156,27 @@ export function hasConflictingPackOrDosage(productName, spec) {
 
 export function compilePatternsForMedication(spec) {
   if (Array.isArray(spec.patterns) && spec.patterns.length > 0) {
-    return spec.patterns.map((p) => (p instanceof RegExp ? p : new RegExp(p, "i")));
+    return spec.patterns.map((p) => (p instanceof RegExp ? p : new RegExp(stripAccents(p), "i")));
   }
 
   const compiled = [];
-  const nameTokens = String(spec.query || spec.label || "")
+  const rawTokens = stripAccents(String(spec.query || spec.label || ""))
+    .toLowerCase()
     .trim()
     .split(/\s+/)
-    .filter((tok) => tok.length >= 3 && !/^\d/.test(tok));
+    .filter((tok) => !/^\d/.test(tok));
+  const nameTokens = rawTokens.filter((tok, idx) =>
+    idx === 1 && COMPOUND_FIRST_WORDS.has(rawTokens[0]) ? tok.length >= 1 : tok.length >= 3
+  );
 
   if (nameTokens.length > 0) {
     compiled.push(new RegExp(`\\b${escapeRegex(nameTokens[0])}\\b`, "i"));
+    if (COMPOUND_FIRST_WORDS.has(nameTokens[0]) && nameTokens[1]) {
+      compiled.push(new RegExp(`\\b${escapeRegex(nameTokens[1])}\\b`, "i"));
+    }
   }
   if (spec.form) {
-    compiled.push(new RegExp(`\\b${escapeRegex(spec.form.trim())}\\b`, "i"));
+    compiled.push(new RegExp(`\\b${escapeRegex(stripAccents(spec.form.trim()))}\\b`, "i"));
   }
   const dosageParts = getSpecDosageParts(spec);
   if (dosageParts?.value) {
@@ -163,7 +189,8 @@ export function compilePatternsForMedication(spec) {
     }
   }
   if (spec.brand) {
-    compiled.push(new RegExp(`\\b${escapeRegex(spec.brand.trim())}\\b`, "i"));
+    const cleanBrand = stripAccents(spec.brand.trim()).replace(/\s+/g, "\\s+");
+    compiled.push(new RegExp(`\\b${cleanBrand}\\b`, "i"));
   }
   if (spec.expectedCount != null && Number(spec.expectedCount) > 0) {
     compiled.push(new RegExp(buildCountPattern(Number(spec.expectedCount)), "i"));
@@ -172,7 +199,7 @@ export function compilePatternsForMedication(spec) {
 }
 
 export function matchesSpec(candidateText, spec) {
-  const normalized = String(candidateText || "").toLowerCase();
+  const normalized = stripAccents(String(candidateText || "")).toLowerCase();
   if (!normalized || hasConflictingPackOrDosage(normalized, spec)) {
     return false;
   }

@@ -19,6 +19,7 @@ import {
 import { getStoresForCep } from "../src/core/regions.js";
 import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
 import { parsePrescriptionText } from "../src/core/prescription_parser.js";
+import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const els = {
@@ -65,6 +66,18 @@ let state = {
   lastResult: null,
 };
 let pendingRxItems = [];
+let isComparing = false;
+let rxKeySeq = 0;
+const activeScraperTabIds = new Set();
+
+function cleanupScraperTabs() {
+  for (const tabId of activeScraperTabIds) {
+    chrome.tabs.remove(tabId).catch(() => {});
+  }
+  activeScraperTabIds.clear();
+}
+
+window.addEventListener("pagehide", cleanupScraperTabs);
 
 function setStatus(message, isError = false) {
   if (!message) {
@@ -83,9 +96,12 @@ function saveState() {
       showAllStores: state.showAllStores,
       medications: state.medications,
       enabledStores: state.enabledStores,
-      lastResult: state.lastResult,
     })
     .catch(() => {});
+}
+
+function saveLastResult(result) {
+  return chrome.storage.local.set({ lastResult: result }).catch(() => {});
 }
 
 function renderStores() {
@@ -537,9 +553,9 @@ async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
   return [...accumulated.values()];
 }
 
-async function submitSearchViaInputInTab(tabId, store, query) {
-  await navigateAndWaitReady(tabId, store.baseUrl, 14000);
-  await sleep(1400);
+async function submitSearchViaInputInTab(tabId, store, query, spec = null) {
+  await navigateAndWaitReady(tabId, store.baseUrl, 9000);
+  await sleep(1000);
 
   try {
     const submitted = await chrome.scripting.executeScript({
@@ -612,8 +628,8 @@ async function submitSearchViaInputInTab(tabId, store, query) {
   } catch {
     return [];
   }
-  await sleep(1000);
-  return waitForSearchResultsInTab(tabId, store, query);
+  await sleep(700);
+  return waitForSearchResultsInTab(tabId, store, query, spec);
 }
 
 function buildBrowserTerms(spec) {
@@ -643,6 +659,7 @@ async function queryBrowserStoreInTab(store, medications) {
       ? store.searchTemplate.replace("{query}", encodeSearchTerm(firstTerms[0]))
       : store.baseUrl;
   const tab = await chrome.tabs.create({ url: initialUrl, active: false });
+  activeScraperTabIds.add(tab.id);
   const quotes = {};
   const pageCache = new Map();
   let preferInputSearch = false;
@@ -667,7 +684,7 @@ async function queryBrowserStoreInTab(store, medications) {
             extracted = await waitForSearchResultsInTab(tab.id, store, term, spec);
           }
           if (extracted.length === 0) {
-            const viaInput = await submitSearchViaInputInTab(tab.id, store, term);
+            const viaInput = await submitSearchViaInputInTab(tab.id, store, term, spec);
             if (hasQueryMatch(viaInput, term)) {
               extracted = viaInput;
               preferInputSearch = true;
@@ -694,6 +711,7 @@ async function queryBrowserStoreInTab(store, medications) {
       }
     }
   } finally {
+    activeScraperTabIds.delete(tab.id);
     await chrome.tabs.remove(tab.id).catch(() => {});
   }
   return quotes;
@@ -774,6 +792,7 @@ async function playCompletionSound(isError = false) {
 }
 
 async function runComparison() {
+  if (isComparing) return;
   let cep;
   try {
     cep = normalizeCep(els.cepInput.value);
@@ -802,6 +821,7 @@ async function runComparison() {
     return;
   }
 
+  isComparing = true;
   ensureAudioContext();
   els.compareBtn.disabled = true;
   renderResults(null);
@@ -839,7 +859,7 @@ async function runComparison() {
       medications: state.medications,
       quotesByStore,
     };
-    await saveState();
+    await Promise.all([saveState(), saveLastResult(state.lastResult)]);
     renderResults(state.lastResult);
     const allEmpty =
       warnings.length > 0 && Object.values(quotesByStore).every((q) => Object.keys(q).length === 0);
@@ -854,6 +874,7 @@ async function runComparison() {
     setStatus(`Erro durante a consulta: ${err.message}`, true);
     playCompletionSound(true);
   } finally {
+    isComparing = false;
     els.compareBtn.disabled = false;
   }
 }
@@ -881,14 +902,24 @@ function renderRxQrBox(qrPayloads = [], pdfLinks = []) {
     label.textContent = `${entry.source}: ${entry.value}`;
     row.append(label);
 
-    if (/^https?:\/\//i.test(entry.value)) {
+    let safeHref = "";
+    try {
+      const parsedUrl = new URL(entry.value);
+      if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+        safeHref = parsedUrl.toString();
+      }
+    } catch {
+      // Não é uma URL válida
+    }
+
+    if (safeHref) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn-chip";
       btn.style.marginTop = "4px";
       btn.textContent = "Abrir página da receita ↗";
       btn.addEventListener("click", () => {
-        chrome.tabs.create({ url: entry.value }).catch(() => {});
+        chrome.tabs.create({ url: safeHref }).catch(() => {});
       });
       row.append(btn);
     }
@@ -995,6 +1026,18 @@ async function handleRxFileUpload(file) {
   }
 }
 
+function ensureUniqueMedKeys(items, existingMeds = []) {
+  const used = new Set(existingMeds.map((m) => m.key));
+  return items.map((med) => {
+    let candidateKey = med.key || `rx_${Date.now()}_${++rxKeySeq}`;
+    while (used.has(candidateKey)) {
+      candidateKey = `${med.key || "rx"}_${Date.now()}_${++rxKeySeq}`;
+    }
+    used.add(candidateKey);
+    return { ...med, key: candidateKey };
+  });
+}
+
 function applyRxItems(replaceExisting) {
   const chosen = pendingRxItems
     .filter((item) => item._selected)
@@ -1004,11 +1047,15 @@ function applyRxItems(replaceExisting) {
     return;
   }
   if (replaceExisting) {
-    state.medications = chosen;
+    state.medications = ensureUniqueMedKeys(chosen, []);
     state.lastResult = null;
+    saveLastResult(null);
     renderResults(null);
   } else {
-    state.medications = [...state.medications, ...chosen];
+    state.medications = [
+      ...state.medications,
+      ...ensureUniqueMedKeys(chosen, state.medications),
+    ];
   }
   saveState();
   renderMedications();
@@ -1055,6 +1102,7 @@ function wireEvents() {
   });
   els.rxFileInput.addEventListener("change", (event) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     handleRxFileUpload(file).catch(() => {});
   });
   els.rxParseTextBtn.addEventListener("click", () => {
@@ -1082,6 +1130,7 @@ function wireEvents() {
     state.medications = [];
     state.lastResult = null;
     saveState();
+    saveLastResult(null);
     renderMedications();
     renderResults(null);
     setStatus("Lista de medicamentos zerada.");

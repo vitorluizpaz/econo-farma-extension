@@ -3,12 +3,17 @@
 import { matchesSpec, normalizeCep } from "./matching.js";
 
 function toAbsUrl(baseUrl, rawLink) {
-  if (!rawLink) return baseUrl;
+  const cleaned = String(rawLink || "").trim();
+  if (!cleaned) return baseUrl;
   try {
-    return new URL(rawLink.replace(/^\/+/, ""), `${baseUrl.replace(/\/+$/, "")}/`).toString();
+    const resolved = new URL(cleaned, `${baseUrl.replace(/\/+$/, "")}/`);
+    if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+      return resolved.toString();
+    }
   } catch {
-    return baseUrl;
+    // URL inválida
   }
+  return baseUrl;
 }
 
 function makeTimeoutSignal(ms = 12000) {

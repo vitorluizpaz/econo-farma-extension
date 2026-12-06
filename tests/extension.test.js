@@ -38,6 +38,9 @@ const ROOT = path.resolve(__dirname, "..");
 test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
+  assert.ok(manifest.name.length > 0 && manifest.name.length <= 75);
+  assert.ok(manifest.description.length > 0 && manifest.description.length <= 132);
+  assert.equal(manifest.minimum_chrome_version, "116");
   assert.equal(manifest.background.type, "module");
   assert.ok(manifest.permissions.includes("sidePanel"));
   assert.ok(manifest.permissions.includes("storage"));
@@ -50,7 +53,10 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   for (const size of ["16", "48", "128"]) {
     const iconPath = path.join(ROOT, manifest.icons[size]);
     assert.ok(fs.existsSync(iconPath), `Falta ícone ${iconPath}`);
-    assert.ok(fs.statSync(iconPath).size > 50);
+    const iconBuf = fs.readFileSync(iconPath);
+    assert.equal(iconBuf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(iconBuf.readUInt32BE(16), Number(size));
+    assert.equal(iconBuf.readUInt32BE(20), Number(size));
   }
 
   const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
@@ -895,4 +901,108 @@ test("Droga Raia Leve + Pague, preço unitário, Nissei URL e VTEX NomeSubstanci
   assert.ok(seenQueries.includes("metformina 1g"));
   assert.equal(quotes[met1000.key].productName, "Glifage 1g com 30 Comprimidos");
   assert.equal(quotes[met1000.key].price, 41.5);
+});
+
+test("acentos em marcas (Aché/Neo Química), nomes compostos (Ácido Valproico), posologia inline e endereço MG", () => {
+  const rxComplex = `
+    Endereço Comercial: Av. Afonso Pena, 1500 - Centro, Belo Horizonte - MG
+    CEP: 30130-000 - Minas Gerais - MG
+    1. Ácido Valproico 500mg - Tomar 1 comprimido ao dia - 2 caixas
+    2. Pregabalina 75mg Aché - 1cp à noite - 1cx
+    3. Hidroclorotiazida 25mg Neo Química - 30cp
+  `;
+  const meds = parsePrescriptionText(rxComplex);
+  assert.equal(meds.length, 3);
+
+  const [valp, pregAche, hctzNeo] = meds;
+  assert.equal(valp.query, "acido valproico");
+  assert.equal(valp.expectedCount, null);
+  assert.equal(valp.quantity, 2);
+  assert.ok(matchesSpec("Ácido Valpróico 500mg Com 50 Cápsulas Genérico", valp));
+  assert.ok(matchesSpec("Acido Valproico 500mg 50 Capsulas", valp));
+  assert.ok(!matchesSpec("Ácido Ascórbico 500mg 30 Comprimidos Vitamina C", valp));
+
+  assert.equal(pregAche.brand, "Aché");
+  assert.equal(pregAche.expectedCount, null);
+  assert.ok(matchesSpec("Pregabalina 75mg 30 Cápsulas Aché", pregAche));
+  assert.ok(matchesSpec("Pregabalina 75mg 30 Capsulas Ache Generico", pregAche));
+  assert.ok(!matchesSpec("Pregabalina 75mg 30 Cápsulas Medley", pregAche));
+
+  assert.ok(matchesSpec("Hidroclorotiazida 25mg Com 30 Comprimidos Neo Quimica Generico", hctzNeo));
+  assert.ok(matchesSpec("Hidroclorotiazida 25mg 30cp Neo Química", hctzNeo));
+
+  // Chaves únicas em loop síncrono (JSON QR e custom)
+  const qrBatch = parsePrescriptionText(
+    JSON.stringify([
+      { name: "Sertralina", dosageMg: "50" },
+      { name: "Sertralina", dosageMg: "100" },
+    ])
+  );
+  assert.equal(qrBatch.length, 2);
+  assert.notEqual(qrBatch[0].key, qrBatch[1].key);
+
+  const customValp = createCustomMedication({ query: "Ácido Valproico", dosageMg: "500" });
+  assert.equal(customValp.query, "acido valproico");
+  assert.ok(!matchesSpec("Ácido Ascórbico 500mg", customValp));
+
+  assert.throws(() => normalizeCep("00000-000"));
+});
+
+test("PDF hex/CID strings, kerning TJ, /URI hex, URLs protocol-relative e guardas de NaN", async () => {
+  const toCidHex = (str) =>
+    "<" +
+    [...str]
+      .map((ch) => ch.charCodeAt(0).toString(16).padStart(4, "0"))
+      .join("") +
+    ">";
+  const hexUri = Buffer.from("https://validar.iti.gov.br/rx/123", "ascii").toString("hex");
+  const streamStr = `BT /F1 11 Tf [${toCidHex("1. Rosuvastatina")} -240 ${toCidHex("20mg")} -220 ${toCidHex("1cx")}] TJ ET`;
+  const compressed = zlib.deflateSync(Buffer.from(streamStr, "latin1"));
+  const pdfBytes = Buffer.concat([
+    Buffer.from(
+      `%PDF-1.4\n1 0 obj\n<< /A << /S /URI /URI <${hexUri}> >> >>\nendobj\n2 0 obj\n<< /Filter /FlateDecode >>\nstream\n`,
+      "latin1"
+    ),
+    compressed,
+    Buffer.from("\nendstream\nendobj\n%%EOF", "latin1"),
+  ]);
+
+  const { text, links } = await extractTextFromPdfBuffer(pdfBytes);
+  assert.deepEqual(links, ["https://validar.iti.gov.br/rx/123"]);
+  assert.ok(text.includes("1. Rosuvastatina 20mg 1cx"));
+  const meds = parsePrescriptionText(text);
+  assert.equal(meds.length, 1);
+  assert.equal(meds[0].query, "rosuvastatina");
+  assert.equal(meds[0].dosageMg, "20");
+
+  // Protocol-relative URL e hasQueryMatch com acento
+  const snap = extractProductsFromSnapshot(
+    {
+      jsonTexts: [],
+      cards: [
+        {
+          cardText: "Acido Valproico 500mg 50 Capsulas R$ 31,90",
+          pickedTitle: "Acido Valproico 500mg 50 Capsulas",
+          anchorText: "Acido Valproico",
+          attrTexts: [],
+          href: "//www.panvel.com/panvel/acido-valproico/p-12345",
+        },
+      ],
+    },
+    "https://www.panvel.com"
+  );
+  assert.equal(snap[0].url, "https://www.panvel.com/panvel/acido-valproico/p-12345");
+  assert.ok(hasQueryMatch(snap, "ácido valproico"));
+
+  // Guarda contra preço inválido/zero em summarizeQuotes e imports no Side Panel
+  const summary = summarizeQuotes(meds, {
+    "Loja Ruim": { [meds[0].key]: { store: "Loja Ruim", price: 0, productName: "Bug", url: "" } },
+    "Loja Boa": { [meds[0].key]: { store: "Loja Boa", price: 22.5, productName: "Rosu 20mg", url: "https://x.com" } },
+  });
+  assert.equal(summary.optimalTotal, 22.5);
+  assert.equal(summary.storeTotals["Loja Ruim"].complete, false);
+
+  const sidepanelJs = fs.readFileSync(path.join(ROOT, "sidepanel/app.js"), "utf8");
+  assert.match(sidepanelJs, /import\s*\{\s*classifyMedicationSus\s*\}\s*from\s*"\.\.\/src\/core\/sus_catalog\.js"/);
+  assert.ok(!sidepanelJs.includes("DOMParser"));
 });

@@ -1,10 +1,11 @@
 {
   "name": "farma-economia-extension",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Extensão Chrome MV3 para comparação regional de receitas médicas por CEP com suporte a PBM logado e referência SUS (RENAME/CEAF).",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "pack": "rm -f dist/farma-economia-extension.zip && mkdir -p dist && zip -r dist/farma-economia-extension.zip manifest.json LICENSE icons background sidepanel report src -x '*.DS_Store'"
   },
   "license": "Apache-2.0"
 }

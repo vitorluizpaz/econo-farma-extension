@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "FarmaEconomia — Comparador de Receitas",
-  "version": "0.1.0",
-  "description": "Compare o preço da sua receita inteira por CEP entre farmácias brasileiras, aproveite seu login PBM (Panvel/Droga Raia) e identifique cobertura no SUS.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "description": "Compare preços da sua receita por CEP em farmácias do Brasil, com login PBM, leitura de receita digital e consulta SUS.",
   "permissions": [
     "storage",
     "sidePanel",

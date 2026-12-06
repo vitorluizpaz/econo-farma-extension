@@ -1,7 +1,23 @@
 /** Catálogo de farmácias regionais/nacionais e receita inicial com SUS automático. */
 
-import { buildCountPattern } from "./matching.js";
+import { buildCountPattern, stripAccents } from "./matching.js";
 import { classifyMedicationSus } from "./sus_catalog.js";
+
+let customMedicationSeq = 0;
+const CUSTOM_SALT_PREFIX_RE =
+  /^(?:cloridrato|oxalato|hemifumarato|hemitartarato|bromidrato|mesilato|fosfato|dipropionato|furoato|mononitrato|dinitrato|maleato|tartarato|besilato|succinato|fumarato|valproato|carbonato)\s+de\s+/i;
+const CUSTOM_COMPOUND_PREFIXES = new Set([
+  "acido",
+  "vitamina",
+  "complexo",
+  "cloreto",
+  "sulfato",
+  "oxido",
+  "hidroxido",
+  "carbonato",
+  "bicarbonato",
+  "nitrato",
+]);
 
 export const DEFAULT_CEP = "88010000";
 
@@ -248,24 +264,37 @@ export function createDefaultMedications() {
 }
 
 export function createCustomMedication(input) {
-  const query = String(input.query || "").trim().toLowerCase();
-  if (!query) {
+  const rawInputQuery = String(input.query || "").trim();
+  if (!rawInputQuery) {
     throw new Error("Informe o nome ou termo de busca do medicamento.");
   }
+  const desalted = stripAccents(rawInputQuery).replace(CUSTOM_SALT_PREFIX_RE, "").trim().toLowerCase();
+  const qTokens = (desalted || stripAccents(rawInputQuery).toLowerCase()).split(/\s+/).filter(Boolean);
+  const primaryQuery =
+    CUSTOM_COMPOUND_PREFIXES.has(qTokens[0]) && qTokens[1]
+      ? `${qTokens[0]} ${qTokens[1]}`
+      : qTokens[0] || rawInputQuery.toLowerCase();
+
   const rawDosage = String(input.dosageMg || "").trim();
-  const parsedDosage = rawDosage.match(/^(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|ug|ui|ml|g)?$/i);
+  const parsedDosage = rawDosage.match(/^(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ui|ml|g)?$/i);
   const dosageValue = parsedDosage ? parsedDosage[1] : rawDosage.replace(/mg$/i, "").trim();
   const rawUnit = parsedDosage?.[2] ? parsedDosage[2].toLowerCase() : dosageValue ? "mg" : "";
-  const dosageUnit = rawUnit === "µg" || rawUnit === "ug" ? "mcg" : rawUnit;
+  const dosageUnit = rawUnit === "µg" || rawUnit === "\u03bcg" || rawUnit === "ug" ? "mcg" : rawUnit;
   const dosageClean =
     dosageValue && dosageUnit && dosageUnit !== "mg" ? `${dosageValue}${dosageUnit}` : dosageValue;
   const form = String(input.form || "").trim().toUpperCase();
   const brand = String(input.brand || "").trim();
-  const count = input.expectedCount ? Number(input.expectedCount) : null;
-  const quantity = Math.max(1, Number(input.quantity || 1));
+  const rawCount = Number(input.expectedCount);
+  const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.round(rawCount) : null;
+  const rawQty = Number(input.quantity);
+  const quantity = Number.isFinite(rawQty) && rawQty >= 1 ? Math.round(rawQty) : 1;
 
   const autoLabelParts = [
-    String(input.label || "").trim() || query.replace(/\b\w/g, (c) => c.toUpperCase()),
+    String(input.label || "").trim() ||
+      rawInputQuery
+        .split(/\s+/)
+        .map((w) => (w.length <= 2 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase()))
+        .join(" "),
   ];
   if (!input.label) {
     if (form) autoLabelParts.push(form);
@@ -275,16 +304,17 @@ export function createCustomMedication(input) {
   }
 
   const label = autoLabelParts.join(" ").replace(/\s+/g, " ").trim();
-  const browserTerms = [query, form.toLowerCase(), dosageValue, brand.toLowerCase()]
+  const browserTerms = [primaryQuery, form.toLowerCase(), dosageValue, stripAccents(brand.toLowerCase())]
     .filter(Boolean)
     .join(" ");
 
-  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const slug = stripAccents(label).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  customMedicationSeq += 1;
   return enrichMedicationSus({
-    key: input.key || `custom_${slug}_${Date.now()}`,
+    key: input.key || `custom_${slug}_${Date.now()}_${customMedicationSeq}`,
     label,
-    query: query.split(/\s+/)[0],
-    browserQuery: browserTerms || query,
+    query: primaryQuery,
+    browserQuery: browserTerms || primaryQuery,
     dosageMg: dosageClean,
     dosageValue,
     dosageUnit,

@@ -85,12 +85,17 @@ function extractOfferPrice(node) {
 }
 
 function resolveUrl(baseUrl, rawUrl) {
-  if (!rawUrl) return baseUrl;
+  const cleaned = String(rawUrl || "").trim();
+  if (!cleaned) return baseUrl;
   try {
-    return new URL(String(rawUrl).replace(/^\/+/, ""), `${baseUrl.replace(/\/+$/, "")}/`).toString();
+    const resolved = new URL(cleaned, `${baseUrl.replace(/\/+$/, "")}/`);
+    if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+      return resolved.toString();
+    }
   } catch {
-    return baseUrl;
+    // URL inválida
   }
+  return baseUrl;
 }
 
 export function extractProductsFromJson(payload, baseUrl) {
@@ -442,12 +447,17 @@ export function extractProductsFromDocument(doc, baseUrl) {
   return deduplicateProducts(products);
 }
 
+function normAscii(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 export function hasQueryMatch(products, query) {
-  const qToken = String(query || "").trim().toLowerCase().split(/\s+/)[0];
+  const qToken = normAscii(query).trim().split(/\s+/)[0];
   if (!qToken) return false;
   return products.some(
-    (p) =>
-      String(p.name || "").toLowerCase().includes(qToken) ||
-      String(p.context || "").toLowerCase().includes(qToken)
+    (p) => normAscii(p.name).includes(qToken) || normAscii(p.context).includes(qToken)
   );
 }

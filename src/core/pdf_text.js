@@ -1,6 +1,44 @@
 /** Extrator local de texto e URIs em arquivos PDF (sem dependências externas). */
 
 const LATIN1_DECODER = new TextDecoder("latin1");
+const UTF8_FATAL_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+function bytesToDecodedString(bytes, allowCidEvenNulls = false) {
+  if (bytes.length === 0) return "";
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    let out = "";
+    for (let i = 2; i + 1 < bytes.length; i += 2) {
+      out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+    }
+    return out;
+  }
+
+  if (allowCidEvenNulls && bytes.length >= 2 && bytes.length % 2 === 0) {
+    let evenZeros = 0;
+    const pairs = bytes.length / 2;
+    for (let i = 0; i < bytes.length; i += 2) {
+      if (bytes[i] === 0) evenZeros += 1;
+    }
+    if (evenZeros >= Math.ceil(pairs * 0.8)) {
+      let out = "";
+      for (let i = 0; i < bytes.length; i += 2) {
+        const code = (bytes[i] << 8) | bytes[i + 1];
+        if (code > 0) out += String.fromCharCode(code);
+      }
+      return out;
+    }
+  }
+
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (u8.some((b) => b >= 0x80)) {
+    try {
+      return UTF8_FATAL_DECODER.decode(u8);
+    } catch {
+      // Continua para Latin1
+    }
+  }
+  return LATIN1_DECODER.decode(u8);
+}
 
 function decodePdfLiteralBytes(rawBytes) {
   const bytes = [];
@@ -31,30 +69,39 @@ function decodePdfLiteralBytes(rawBytes) {
       bytes.push(esc);
     }
   }
+  return bytesToDecodedString(bytes, false);
+}
 
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    let out = "";
-    for (let i = 2; i + 1 < bytes.length; i += 2) {
-      out += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
-    }
-    return out;
+function decodePdfHexString(hexContent) {
+  let clean = String(hexContent || "").replace(/\s+/g, "");
+  if (!clean || !/^[0-9A-Fa-f]+$/.test(clean)) return "";
+  if (clean.length % 2 === 1) clean += "0";
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < clean.length; i += 2) {
+    bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
   }
-
-  let out = "";
-  for (const b of bytes) {
-    out += String.fromCharCode(b);
-  }
-  return out;
+  return bytesToDecodedString(bytes, true);
 }
 
 function parsePdfContentStream(contentStr) {
   const lines = [];
   let current = [];
   let inText = false;
+  let inArray = false;
   let i = 0;
 
   while (i < contentStr.length) {
     const ch = contentStr[i];
+    if (inText && ch === "[") {
+      inArray = true;
+      i += 1;
+      continue;
+    }
+    if (inText && ch === "]") {
+      inArray = false;
+      i += 1;
+      continue;
+    }
     if (ch === "(" && inText) {
       let depth = 1;
       const litBytes = [];
@@ -80,6 +127,35 @@ function parsePdfContentStream(contentStr) {
       }
       const decoded = decodePdfLiteralBytes(litBytes);
       if (decoded) current.push(decoded);
+      continue;
+    }
+
+    if (ch === "<" && contentStr[i + 1] !== "<" && inText) {
+      let hex = "";
+      i += 1;
+      while (i < contentStr.length && contentStr[i] !== ">") {
+        hex += contentStr[i];
+        i += 1;
+      }
+      if (contentStr[i] === ">") i += 1;
+      const decoded = decodePdfHexString(hex);
+      if (decoded) current.push(decoded);
+      continue;
+    }
+
+    if (inText && inArray && (ch === "-" || (ch >= "0" && ch <= "9") || ch === ".")) {
+      let numStr = "";
+      while (i < contentStr.length && /[-0-9.]/.test(contentStr[i])) {
+        numStr += contentStr[i];
+        i += 1;
+      }
+      const kern = Number(numStr);
+      if (!Number.isNaN(kern) && kern <= -100 && current.length > 0) {
+        const prev = current[current.length - 1];
+        if (prev && !/\s$/.test(prev)) {
+          current.push(" ");
+        }
+      }
       continue;
     }
 
@@ -150,12 +226,18 @@ export async function extractTextFromPdfBuffer(inputBuffer) {
 
   const links = [];
   const seenLinks = new Set();
-  for (const match of rawAscii.matchAll(/\/URI\s*\(([^)]+)\)/g)) {
-    const uri = match[1].replace(/\\([()\\])/g, "$1").trim();
+  const pushUri = (rawUri) => {
+    const uri = String(rawUri || "").trim();
     if (/^https?:\/\//i.test(uri) && !seenLinks.has(uri)) {
       seenLinks.add(uri);
       links.push(uri);
     }
+  };
+  for (const match of rawAscii.matchAll(/\/URI\s*\(([^)]+)\)/g)) {
+    pushUri(match[1].replace(/\\([()\\])/g, "$1"));
+  }
+  for (const match of rawAscii.matchAll(/\/URI\s*<([0-9A-Fa-f\s]+)>/g)) {
+    pushUri(decodePdfHexString(match[1]));
   }
 
   const streamNeedle = new TextEncoder().encode("stream");
@@ -195,7 +277,7 @@ export async function extractTextFromPdfBuffer(inputBuffer) {
         streamBytes = inflated;
       }
       const streamText = LATIN1_DECODER.decode(streamBytes);
-      if (streamText.includes("BT") && (streamText.includes("Tj") || streamText.includes("TJ"))) {
+      if (streamText.includes("BT") && /\bT[jJ]\b|['"]/.test(streamText)) {
         const parsed = parsePdfContentStream(streamText);
         if (parsed) extractedChunks.push(parsed);
       }

@@ -1,14 +1,21 @@
 /** Cálculo de menor preço por medicamento, totais por farmácia e compra combinada. */
 
+function isValidQuote(quote) {
+  return Boolean(quote) && Number.isFinite(Number(quote.price)) && Number(quote.price) > 0;
+}
+
 export function summarizeQuotes(medications, quotesByStore) {
-  const activeMeds = medications.filter((m) => m.enabled !== false && Number(m.quantity || 0) > 0);
+  const activeMeds = (medications || []).filter(
+    (m) => m && m.enabled !== false && Number(m.quantity || 0) > 0
+  );
 
   const bestPerMed = {};
   for (const spec of activeMeds) {
     const candidates = [];
     for (const storeQuotes of Object.values(quotesByStore || {})) {
-      if (storeQuotes && storeQuotes[spec.key]) {
-        candidates.push(storeQuotes[spec.key]);
+      const q = storeQuotes ? storeQuotes[spec.key] : null;
+      if (isValidQuote(q)) {
+        candidates.push({ ...q, price: Number(q.price) });
       }
     }
     bestPerMed[spec.key] = candidates.length
@@ -23,10 +30,10 @@ export function summarizeQuotes(medications, quotesByStore) {
     for (const spec of activeMeds) {
       const qty = Number(spec.quantity || 0);
       const quote = storeQuotes ? storeQuotes[spec.key] : null;
-      if (!quote) {
+      if (!isValidQuote(quote)) {
         missing.push(spec.label);
       } else {
-        total += quote.price * qty;
+        total += Number(quote.price) * qty;
       }
     }
     storeTotals[storeName] = {

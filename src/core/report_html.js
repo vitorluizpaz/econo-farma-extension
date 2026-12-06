@@ -70,7 +70,9 @@ function renderSusBadge(spec, showDetail = false) {
   const cls = sus.inAltoCusto
     ? "badge badge--sus-high"
     : sus.inSus
-      ? "badge badge--sus-variant"
+      ? sus.status === "exact"
+        ? "badge badge--sus-exact"
+        : "badge badge--sus-variant"
       : "badge badge--sus-none";
   const badge = `<span class="${cls}" title="${escapeHtml(sus.detail)}">${escapeHtml(sus.badge)}</span>`;
   if (showDetail && sus.inSus) {
@@ -662,7 +664,8 @@ export function buildReportMainHtml(medications, quotesByStore, cep, generatedAt
   const summary = summarizeQuotes(medications, quotesByStore);
   const { activeMeds } = summary;
   const optimalPlan = groupOptimalPlan(activeMeds, summary.bestPerMed);
-  const dt = generatedAt instanceof Date ? generatedAt : new Date(generatedAt);
+  const rawDt = generatedAt instanceof Date ? generatedAt : new Date(generatedAt);
+  const dt = Number.isNaN(rawDt.getTime()) ? new Date() : rawDt;
   const pad = (n) => String(n).padStart(2, "0");
   const timestamp = `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()} às ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
   const formattedCep = formatCep(cep);

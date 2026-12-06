@@ -14,15 +14,23 @@ Extensão **Chrome Manifest V3** para comparar o preço da sua receita inteira p
   - **APIs regionais VTEX em paralelo:** Drogarias Pacheco, Drogaria São Paulo, Drogaria Catarinense, Preço Popular, Farmácias São João, Drogaria Venancio, Farmácia Indiana, Extrafarma e Pague Menos.
   - **Abas logadas do seu Chrome (PBM / CPF):** Farmácias Nissei, Panvel, Droga Raia, Drogasil e Drogaria Araujo.
 - **Correspondência exata de embalagem, dosagem e laboratório:** bloqueia falsos positivos (ex.: caixa com 30 cps no lugar de 60 cps, promoções de `"60%"` / `"60 min"`, e respeita marca exigida como **Medley** na Pregabalina 150mg).
-- **Relatório HTML completo + exportação:** abre o comparativo estilizado remédio a remédio em nova aba e permite baixar um `.html` autocontido com tabela matricial, filtros por nome e SUS/Alto Custo, gráficos de barras por item e plano de compra recomendado.
+- **Relatório Completo + Exportação em PDF/HTML:** ao concluir a busca (com aviso sonoro suave), o painel lateral habilita os botões **Abrir Comparativo Completo ↗** e **Exportar PDF** (também é possível baixar o `.html` autocontido no topo do relatório).
 
 ## Como instalar no Chrome (Zero Build)
 
-1. Abra `chrome://extensions` no Google Chrome.
+1. Abra `chrome://extensions` no Google Chrome (116+).
 2. Ative o **Modo do desenvolvedor** (canto superior direito).
 3. Clique em **Carregar sem compactação** (*Load unpacked*).
 4. Selecione a pasta `farma-economia-extension`.
 5. Clique no ícone da extensão **FarmaEconomia** na barra do Chrome para abrir o painel lateral, informe o seu **CEP**, faça login uma vez nas lojas de aba PBM que desejar (ex.: Nissei, Panvel, Droga Raia) e clique em **Comparar Preços Agora**.
+
+## Gerar pacote `.zip` para Chrome Web Store
+
+```bash
+npm run pack
+```
+
+O arquivo pronto para envio ao painel da Chrome Web Store é gerado em `dist/farma-economia-extension.zip`.
 
 ## Testes automatizados
 

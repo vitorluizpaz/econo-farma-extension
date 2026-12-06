@@ -1,7 +1,7 @@
 /** Parser de receitas digitais (texto de PDF ou QR Code) para medicamentos pesquisáveis. */
 
 import { createCustomMedication, enrichMedicationSus } from "./catalog.js";
-import { buildCountPattern } from "./matching.js";
+import { buildCountPattern, escapeRegex, stripAccents } from "./matching.js";
 
 const KNOWN_BRANDS = [
   "Medley",
@@ -30,14 +30,31 @@ const KNOWN_BRANDS = [
 ];
 
 const IGNORE_LINE_RE =
-  /^(?:uso\s+(?:oral|interno|externo|cont[ií]nuo)|tomar\b|ingerir\b|administrar\b|aplicar\b|paciente:|m[eé]dico:|dr\.?\b|dra\.?\b|crm\b|cpf\b|cnpj\b|assinado\b|validador\b|c[oó]digo\b|data:|receitu[aá]rio\b|posologia\b|observa[cç][aõ]o|p[aá]gina\s+\d|https?:\/\/)/i;
+  /^(?:uso\s+(?:oral|interno|externo|cont[ií]nuo)|tomar\b|ingerir\b|administrar\b|aplicar\b|paciente\b|m[eé]dico\b|dr(?:\(a\))?\.?\b|dra\.?\b|crm\b|cpf\b|cnpj\b|endere[cç]o\b|rua\b|r\.\s|av\.?\s|avenida\b|alameda\b|rodovia\b|bairro\b|cep\b|telefone\b|cel\.?\b|e?-?mail\b|assinado\b|assinatura\b|emitido\b|autenticidade\b|dispensa[cç][aã]o\b|validador\b|c[oó]digo\b|data:|receitu[aá]rio\b|receita\s+digital\b|prescri[cç][aã]o\b|posologia\b|observa[cç][aõ]o|p[aá]gina\s+\d|d[uú]vidas\b|https?:\/\/)/i;
 
-const DOSAGE_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|ml|ui|g)\b/i;
+const INLINE_POSOLOGIA_RE =
+  /(?:[-–—:;,.]\s*|\s+)(?:tomar|ingerir|administrar|aplicar|usar|dar)\s+\d+.*$/i;
+const INLINE_FREQ_PACK_NOISE_RE =
+  /\b\d+\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\s+(?:ao\s+dia|por\s+dia|de\s+\d+\s*\/\s*\d+\s*h|[aà]\s+noite|pela\s+manh[aã]|em\s+jejum|ap[oó]s|antes)\b.*$/i;
+
+const DOSAGE_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ml|ui|g)\b/i;
 const FORM_RE = /\b(CR|ER|XR|SR|LP)\b/i;
 const PACK_RE = /(?:c\/\s*|cx\s*c\/\s*|com\s+)(\d+)\b|\b(\d+)\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\b/i;
 const BOX_QTY_RE = /\b(\d+)\s*(?:caixa|caixas|cx|cxs|frasco|frascos|unidade|unidades)\b/i;
 const SALT_PREFIX_RE =
-  /^(?:cloridrato|oxalato|hemifumarato|maleato|tartarato|besilato|succinato|fumarato|valproato|carbonato)\s+de\s+/i;
+  /^(?:cloridrato|oxalato|hemifumarato|hemitartarato|bromidrato|mesilato|fosfato|dipropionato|furoato|mononitrato|dinitrato|maleato|tartarato|besilato|succinato|fumarato|valproato|carbonato)\s+de\s+/i;
+const COMPOUND_PREFIX_WORDS = new Set([
+  "acido",
+  "vitamina",
+  "complexo",
+  "cloreto",
+  "sulfato",
+  "oxido",
+  "hidroxido",
+  "carbonato",
+  "bicarbonato",
+  "nitrato",
+]);
 
 function normalizeText(value) {
   return String(value || "")
@@ -91,13 +108,24 @@ function looksLikeMedicationLine(line) {
 }
 
 function parseLineToMedication(rawLine, index) {
-  const line = rawLine.replace(/\s+/g, " ").trim();
+  const fullLine = rawLine.replace(/\s+/g, " ").trim();
+  const line = fullLine
+    .replace(INLINE_POSOLOGIA_RE, " ")
+    .replace(INLINE_FREQ_PACK_NOISE_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!looksLikeMedicationLine(line)) return null;
 
   const dosageMatch = line.match(DOSAGE_RE);
   const formMatch = line.match(FORM_RE);
-  const packMatch = line.match(PACK_RE);
-  const boxMatch = line.match(BOX_QTY_RE);
+  const rawPackMatch = line.match(PACK_RE);
+  const rawPackCount = rawPackMatch ? Number(rawPackMatch[1] || rawPackMatch[2]) : null;
+  const hasExplicitPackPrefix = Boolean(rawPackMatch?.[1]);
+  const packMatch =
+    rawPackMatch && (hasExplicitPackPrefix ? rawPackCount >= 2 : rawPackCount >= 4)
+      ? rawPackMatch
+      : null;
+  const boxMatch = fullLine.match(BOX_QTY_RE);
   const brand = detectBrand(line);
 
   const rawDrugName = cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand);
@@ -105,12 +133,21 @@ function parseLineToMedication(rawLine, index) {
     return null;
   }
 
-  const withoutSalt = rawDrugName.replace(SALT_PREFIX_RE, "").trim();
-  const primaryToken = (withoutSalt.split(/\s+/)[0] || rawDrugName.split(/\s+/)[0]).toLowerCase();
-  if (primaryToken.length < 3) return null;
+  const withoutSalt = stripAccents(rawDrugName).replace(SALT_PREFIX_RE, "").trim();
+  const cleanTokens = (withoutSalt || stripAccents(rawDrugName))
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const firstTok = cleanTokens[0] || "";
+  if (firstTok.length < 3) return null;
+  const secondTok =
+    COMPOUND_PREFIX_WORDS.has(firstTok) && cleanTokens[1] && !/^\d/.test(cleanTokens[1])
+      ? cleanTokens[1]
+      : "";
+  const queryText = secondTok ? `${firstTok} ${secondTok}` : firstTok;
 
   const rawUnit = dosageMatch ? dosageMatch[2].toLowerCase() : "";
-  const dosageUnit = rawUnit === "µg" || rawUnit === "ug" ? "mcg" : rawUnit;
+  const dosageUnit = rawUnit === "µg" || rawUnit === "\u03bcg" || rawUnit === "ug" ? "mcg" : rawUnit;
   const dosageValue = dosageMatch ? dosageMatch[1] : "";
   const dosageMg = dosageUnit === "mg" ? dosageValue : dosageValue ? `${dosageValue}${dosageUnit}` : "";
   const form = formMatch ? formMatch[1].toUpperCase() : "";
@@ -128,8 +165,9 @@ function parseLineToMedication(rawLine, index) {
   if (brand) labelParts.push(brand);
   if (expectedCount) labelParts.push(`${expectedCount}cps`);
 
-  const patterns = [`\\b${primaryToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`];
-  if (form) patterns.push(`\\b${form.toLowerCase()}\\b`);
+  const patterns = [`\\b${escapeRegex(firstTok)}\\b`];
+  if (secondTok) patterns.push(`\\b${escapeRegex(secondTok)}\\b`);
+  if (form) patterns.push(`\\b${escapeRegex(stripAccents(form.toLowerCase()))}\\b`);
   if (dosageValue && dosageUnit) {
     if (dosageUnit === "mg" && Number(dosageValue.replace(",", ".")) === 1000) {
       patterns.push("\\b(?:1000\\s*mg|1(?:[.,]0+)?\\s*g)\\b");
@@ -138,14 +176,18 @@ function parseLineToMedication(rawLine, index) {
       patterns.push(`\\b${dosageValue.replace(/[.,]/g, "[,.]")}\\s*${unitRe}\\b`);
     }
   }
-  if (brand) patterns.push(`\\b${brand.toLowerCase()}\\b`);
+  if (brand) {
+    const normBrand = stripAccents(brand.toLowerCase()).replace(/\s+/g, "\\s+");
+    patterns.push(`\\b${normBrand}\\b`);
+  }
   if (expectedCount) patterns.push(buildCountPattern(expectedCount));
 
+  const keySlug = queryText.replace(/\s+/g, "_");
   return enrichMedicationSus({
-    key: `rx_${primaryToken}_${dosageMg || "std"}_${expectedCount || "any"}_${index}`,
+    key: `rx_${keySlug}_${dosageMg || "std"}_${expectedCount || "any"}_${index}`,
     label: labelParts.join(" ").replace(/\s+/g, " ").trim(),
-    query: primaryToken,
-    browserQuery: [primaryToken, form.toLowerCase(), dosageValue, brand.toLowerCase()]
+    query: queryText,
+    browserQuery: [queryText, form.toLowerCase(), dosageValue, stripAccents(brand.toLowerCase())]
       .filter(Boolean)
       .join(" "),
     dosageMg,
