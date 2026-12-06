@@ -31,7 +31,6 @@ const els = {
   medCount: document.getElementById("med-count"),
   toggleAddBtn: document.getElementById("toggle-add-btn"),
   clearMedsBtn: document.getElementById("clear-meds-btn"),
-  resetMedsBtn: document.getElementById("reset-meds-btn"),
   addForm: document.getElementById("add-med-form"),
   cancelAddBtn: document.getElementById("cancel-add-btn"),
   newQuery: document.getElementById("new-query"),
@@ -131,7 +130,7 @@ function renderMedications() {
   if (state.medications.length === 0) {
     const empty = document.createElement("div");
     empty.className = "meds-empty";
-    empty.textContent = "Receita zerada. Clique em '+ Adicionar' para incluir itens ou em 'Restaurar 8' para voltar à lista padrão.";
+    empty.textContent = "Receita zerada. Clique em '+ Adicionar' para incluir seus medicamentos.";
     els.medsList.append(empty);
     return;
   }
@@ -730,13 +729,6 @@ function wireEvents() {
     renderMedications();
     renderResults(null);
     setStatus("Lista de medicamentos zerada.");
-  });
-
-  els.resetMedsBtn.addEventListener("click", () => {
-    state.medications = createDefaultMedications();
-    saveState();
-    renderMedications();
-    setStatus("Lista padrão (8 medicamentos) restaurada.");
   });
 
   els.addForm.addEventListener("submit", (event) => {

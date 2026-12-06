@@ -51,7 +51,7 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
 
   const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
   assert.ok(sidepanelHtml.includes('id="clear-meds-btn"'));
-  assert.ok(sidepanelHtml.includes('id="reset-meds-btn"'));
+  assert.ok(!sidepanelHtml.includes('id="reset-meds-btn"'));
   assert.ok(!sidepanelHtml.includes('id="new-sus-status"'));
 });
 

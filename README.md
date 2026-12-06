@@ -4,7 +4,7 @@ Extensão **Chrome Manifest V3** para comparar o preço da sua receita inteira p
 
 ## Funcionalidades
 
-- **Painel Lateral (Side Panel MV3) com receita editável:** já vem pré-carregado com os 8 medicamentos de referência (com opção de ativar/desativar itens, alterar quantidades de caixas, restaurar a lista padrão ou adicionar novos medicamentos com dosagem, forma farmacêutica, embalagem e laboratório preferido).
+- **Painel Lateral (Side Panel MV3) com receita editável:** já vem pré-carregado com os 8 medicamentos de referência (com opção de ativar/desativar itens, alterar quantidades de caixas, zerar a lista ou adicionar novos medicamentos com dosagem, forma farmacêutica, embalagem e laboratório preferido).
 - **Classificação automática SUS / RENAME / Alto Custo (sem seleção manual):** ao final da comparação (tanto no Painel Lateral quanto no HTML exportado), a extensão agrupa automaticamente cada item em:
   - **SUS • RENAME Básica (UBS)** *(ex.: Lítio 300mg, Ácido Valproico/Valproato, Fluoxetina, Carbamazepina, Levodopa, Amitriptilina etc.)*
   - **Alto Custo • CEAF / RENAME** *(ex.: Pramipexol via CEAF/Parkinson, Quetiapina, Olanzapina, Risperidona, Clozapina, Lamotrigina, Topiramato, Levetiracetam etc.)*
