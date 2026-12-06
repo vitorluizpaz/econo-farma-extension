@@ -780,6 +780,60 @@ async function queryBrowserStoreInTab(store, medications) {
   return quotes;
 }
 
+let audioCtx = null;
+
+function ensureAudioContext() {
+  try {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!audioCtx || audioCtx.state === "closed") {
+      audioCtx = new AudioCtor();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+async function playCompletionSound(isError = false) {
+  try {
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
+    const notes = isError
+      ? [
+          { freq: 440, start: 0, duration: 0.14, peak: 0.06 },
+          { freq: 349.23, start: 0.14, duration: 0.22, peak: 0.06 },
+        ]
+      : [
+          { freq: 523.25, start: 0, duration: 0.12, peak: 0.07 },
+          { freq: 659.25, start: 0.1, duration: 0.14, peak: 0.08 },
+          { freq: 783.99, start: 0.21, duration: 0.24, peak: 0.07 },
+        ];
+    const now = ctx.currentTime;
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+      gain.gain.setValueAtTime(0.0001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(note.peak, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+  } catch {
+    // Sem suporte de áudio no ambiente
+  }
+}
+
 async function runComparison() {
   let cep;
   try {
@@ -809,6 +863,7 @@ async function runComparison() {
     return;
   }
 
+  ensureAudioContext();
   els.compareBtn.disabled = true;
   const quotesByStore = {};
   const warnings = [];
@@ -848,14 +903,18 @@ async function runComparison() {
     };
     await saveState();
     renderResults(state.lastResult);
+    const allEmpty =
+      warnings.length > 0 && Object.values(quotesByStore).every((q) => Object.keys(q).length === 0);
     setStatus(
       warnings.length > 0
         ? `Comparação concluída com avisos: ${warnings.join(" | ")}`
         : "Comparação concluída com sucesso!",
-      warnings.length > 0 && Object.values(quotesByStore).every((q) => Object.keys(q).length === 0)
+      allEmpty
     );
+    playCompletionSound(allEmpty);
   } catch (err) {
     setStatus(`Erro durante a consulta: ${err.message}`, true);
+    playCompletionSound(true);
   } finally {
     els.compareBtn.disabled = false;
   }
