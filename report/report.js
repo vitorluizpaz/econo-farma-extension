@@ -54,6 +54,10 @@ async function render() {
   );
   wireReportFilters();
 
+  if (new URLSearchParams(window.location.search).get("autoprint") === "1") {
+    requestAnimationFrame(() => setTimeout(() => window.print(), 200));
+  }
+
   const downloadBtn = document.getElementById("download-html-btn");
   downloadBtn?.addEventListener("click", () => {
     const html = buildComparisonHtml(

@@ -57,8 +57,14 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   assert.ok(sidepanelHtml.includes('id="clear-meds-btn"'));
   assert.ok(sidepanelHtml.includes('id="toggle-rx-btn"'));
   assert.ok(sidepanelHtml.includes('id="rx-file-input"'));
+  assert.ok(sidepanelHtml.includes('id="open-report-btn"'));
+  assert.ok(sidepanelHtml.includes('id="export-pdf-btn"'));
   assert.ok(!sidepanelHtml.includes('id="reset-meds-btn"'));
   assert.ok(!sidepanelHtml.includes('id="new-sus-status"'));
+  assert.ok(!sidepanelHtml.includes('id="summary-kpis"'));
+  assert.ok(!sidepanelHtml.includes('id="summary-items"'));
+  assert.ok(!sidepanelHtml.includes('id="sus-summary-box"'));
+  assert.ok(!sidepanelHtml.includes('id="export-html-btn"'));
 });
 
 test("catálogo padrão inclui os 8 medicamentos com SUS automático, RENAME, Alto Custo e Medley", () => {

@@ -19,9 +19,6 @@ import {
 import { getStoresForCep } from "../src/core/regions.js";
 import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
 import { parsePrescriptionText } from "../src/core/prescription_parser.js";
-import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
-import { summarizeQuotes } from "../src/core/summary.js";
-import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const els = {
@@ -56,12 +53,8 @@ const els = {
   compareBtn: document.getElementById("compare-btn"),
   statusBox: document.getElementById("status-box"),
   resultsCard: document.getElementById("results-card"),
-  resultsTimestamp: document.getElementById("results-timestamp"),
-  summaryKpis: document.getElementById("summary-kpis"),
-  summaryItems: document.getElementById("summary-items"),
-  susSummaryBox: document.getElementById("sus-summary-box"),
   openReportBtn: document.getElementById("open-report-btn"),
-  exportHtmlBtn: document.getElementById("export-html-btn"),
+  exportPdfBtn: document.getElementById("export-pdf-btn"),
 };
 
 let state = {
@@ -245,102 +238,7 @@ function renderMedications() {
 }
 
 function renderResults(result) {
-  if (!result) {
-    els.resultsCard.classList.add("is-hidden");
-    return;
-  }
-  const summary = summarizeQuotes(result.medications, result.quotesByStore);
-  const dt = new Date(result.generatedAt);
-  els.resultsTimestamp.textContent = dt.toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  els.summaryKpis.replaceChildren();
-  const buildKpi = (labelText, valueText) => {
-    const box = document.createElement("div");
-    box.className = "sp-kpi";
-    const span = document.createElement("span");
-    span.textContent = labelText;
-    const strong = document.createElement("strong");
-    strong.textContent = valueText;
-    box.append(span, strong);
-    return box;
-  };
-  els.summaryKpis.append(
-    buildKpi("Compra combinada", formatBrl(summary.optimalTotal)),
-    buildKpi("Economia máxima", formatBrl(summary.savingsVsWorst ?? summary.savingsVsBestSingle ?? 0))
-  );
-
-  els.summaryItems.innerHTML = "";
-  for (const med of summary.activeMeds) {
-    const best = summary.bestPerMed[med.key];
-    const row = document.createElement("div");
-    row.className = "sum-row";
-
-    const left = document.createElement("div");
-    const nameDiv = document.createElement("div");
-    nameDiv.textContent = med.label;
-    const storeDiv = document.createElement("div");
-    storeDiv.className = "sum-store";
-    storeDiv.textContent = best ? best.store : "Indisponível";
-    left.append(nameDiv, storeDiv);
-
-    const price = document.createElement("div");
-    price.className = "sum-price";
-    price.textContent = best ? formatBrl(best.price * Number(med.quantity || 1)) : "—";
-
-    row.append(left, price);
-    els.summaryItems.append(row);
-  }
-
-  renderSusSidepanelSummary(summary.activeMeds);
-  els.resultsCard.classList.remove("is-hidden");
-}
-
-function renderSusSidepanelSummary(activeMeds) {
-  els.susSummaryBox.innerHTML = "";
-  const heading = document.createElement("div");
-  heading.className = "sus-summary-title";
-  heading.textContent = "Cobertura Automática: SUS, RENAME e Alto Custo";
-  els.susSummaryBox.append(heading);
-
-  const enriched = activeMeds.map((m) => ({
-    med: m,
-    sus: m.susInfo || classifyMedicationSus(m),
-  }));
-  const basico = enriched.filter((x) => x.sus.inSus && !x.sus.inAltoCusto);
-  const altoCusto = enriched.filter((x) => x.sus.inAltoCusto);
-  const fora = enriched.filter((x) => !x.sus.inSus);
-
-  const buildGroup = (title, cssMod, items, emptyText) => {
-    const group = document.createElement("div");
-    group.className = `sus-group ${cssMod}`;
-    const strong = document.createElement("strong");
-    strong.textContent = `${title} (${items.length})`;
-    group.append(strong);
-
-    const ul = document.createElement("ul");
-    if (items.length === 0) {
-      const li = document.createElement("li");
-      li.textContent = emptyText;
-      ul.append(li);
-    } else {
-      for (const { med, sus } of items) {
-        const li = document.createElement("li");
-        li.textContent = `${med.label} — ${sus.detail}`;
-        ul.append(li);
-      }
-    }
-    group.append(ul);
-    return group;
-  };
-
-  els.susSummaryBox.append(
-    buildGroup("SUS • RENAME Básica (UBS)", "sus-group--basico", basico, "Nenhum item nesta receita."),
-    buildGroup("Alto Custo • CEAF / RENAME", "sus-group--high", altoCusto, "Nenhum item nesta receita."),
-    buildGroup("Fora da RENAME / Alto Custo", "sus-group--none", fora, "Todos possuem opção no SUS.")
-  );
+  els.resultsCard.classList.toggle("is-hidden", !result);
 }
 
 function sleep(ms) {
@@ -920,24 +818,9 @@ async function runComparison() {
   }
 }
 
-function downloadComparisonHtml() {
-  if (!state.lastResult) return;
-  const html = buildComparisonHtml(
-    state.lastResult.medications,
-    state.lastResult.quotesByStore,
-    state.lastResult.cep,
-    new Date(state.lastResult.generatedAt)
-  );
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const dateTag = new Date().toISOString().slice(0, 10);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `comparacao_precos_${dateTag}.html`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function openReportTab(autoPrint = false) {
+  const path = autoPrint ? "report/report.html?autoprint=1" : "report/report.html";
+  chrome.tabs.create({ url: chrome.runtime.getURL(path) }).catch(() => {});
 }
 
 function renderRxQrBox(qrPayloads = [], pdfLinks = []) {
@@ -1187,10 +1070,8 @@ function wireEvents() {
   });
 
   els.compareBtn.addEventListener("click", runComparison);
-  els.openReportBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL("report/report.html") }).catch(() => {});
-  });
-  els.exportHtmlBtn.addEventListener("click", downloadComparisonHtml);
+  els.openReportBtn.addEventListener("click", () => openReportTab(false));
+  els.exportPdfBtn.addEventListener("click", () => openReportTab(true));
 }
 
 async function init() {

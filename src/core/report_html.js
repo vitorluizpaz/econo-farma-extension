@@ -646,7 +646,11 @@ export const REPORT_CSS = `
     .rank-price-col { text-align: left; }
   }
   @media print {
-    body { background: #ffffff; }
+    body {
+      background: #ffffff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     .no-print { display: none !important; }
     .panel, .kpi-card, .hero { box-shadow: none; }
     .table-wrap { overflow: visible; }
