@@ -2,11 +2,10 @@
 
 import {
   ALL_STORES,
-  BROWSER_STORES,
   DEFAULT_CEP,
-  VTEX_STORES,
   createCustomMedication,
   createDefaultMedications,
+  enrichMedicationSus,
 } from "../src/core/catalog.js";
 import {
   extractProductsFromDocument,
@@ -17,15 +16,18 @@ import {
   matchesBrowserProduct,
   normalizeCep,
 } from "../src/core/matching.js";
+import { getStoresForCep } from "../src/core/regions.js";
 import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
 import { summarizeQuotes } from "../src/core/summary.js";
+import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const els = {
   cepInput: document.getElementById("cep-input"),
+  regionPill: document.getElementById("region-pill"),
+  showAllStoresCb: document.getElementById("show-all-stores-cb"),
   storesList: document.getElementById("stores-list"),
-  openPanvelBtn: document.getElementById("open-panvel-btn"),
-  openRaiaBtn: document.getElementById("open-raia-btn"),
+  pbmActions: document.getElementById("pbm-actions"),
   medCount: document.getElementById("med-count"),
   toggleAddBtn: document.getElementById("toggle-add-btn"),
   resetMedsBtn: document.getElementById("reset-meds-btn"),
@@ -37,8 +39,6 @@ const els = {
   newCount: document.getElementById("new-count"),
   newBrand: document.getElementById("new-brand"),
   newQty: document.getElementById("new-qty"),
-  newSusStatus: document.getElementById("new-sus-status"),
-  newSusDetail: document.getElementById("new-sus-detail"),
   medsList: document.getElementById("meds-list"),
   compareBtn: document.getElementById("compare-btn"),
   statusBox: document.getElementById("status-box"),
@@ -46,12 +46,14 @@ const els = {
   resultsTimestamp: document.getElementById("results-timestamp"),
   summaryKpis: document.getElementById("summary-kpis"),
   summaryItems: document.getElementById("summary-items"),
+  susSummaryBox: document.getElementById("sus-summary-box"),
   openReportBtn: document.getElementById("open-report-btn"),
   exportHtmlBtn: document.getElementById("export-html-btn"),
 };
 
 let state = {
   cep: DEFAULT_CEP,
+  showAllStores: false,
   medications: createDefaultMedications(),
   enabledStores: Object.fromEntries(ALL_STORES.map((s) => [s.id, s.defaultEnabled])),
   lastResult: null,
@@ -71,6 +73,7 @@ function saveState() {
   return chrome.storage.local
     .set({
       cep: state.cep,
+      showAllStores: state.showAllStores,
       medications: state.medications,
       enabledStores: state.enabledStores,
       lastResult: state.lastResult,
@@ -79,13 +82,18 @@ function saveState() {
 }
 
 function renderStores() {
+  const { region, stores } = getStoresForCep(ALL_STORES, state.cep, state.showAllStores);
+  els.regionPill.textContent = `Região detectada: ${region.label} (${stores.length} farmácias disponíveis)`;
+
   els.storesList.innerHTML = "";
-  for (const store of ALL_STORES) {
+  els.pbmActions.innerHTML = "";
+
+  for (const store of stores) {
     const label = document.createElement("label");
     label.className = "store-check";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = state.enabledStores[store.id] !== false;
+    checkbox.checked = state.enabledStores[store.id] ?? store.defaultEnabled;
     checkbox.addEventListener("change", () => {
       state.enabledStores[store.id] = checkbox.checked;
       saveState();
@@ -100,6 +108,15 @@ function renderStores() {
       tag.className = "store-tag";
       tag.textContent = "Aba PBM";
       label.append(tag);
+
+      const chipBtn = document.createElement("button");
+      chipBtn.type = "button";
+      chipBtn.className = "btn-chip";
+      chipBtn.textContent = `Abrir ${store.name} ↗`;
+      chipBtn.addEventListener("click", () => {
+        chrome.tabs.create({ url: store.baseUrl }).catch(() => {});
+      });
+      els.pbmActions.append(chipBtn);
     }
     els.storesList.append(label);
   }
@@ -134,18 +151,16 @@ function renderMedications() {
 
     const badges = document.createElement("div");
     badges.className = "med-badges";
-    if (med.susInfo) {
-      const susPill = document.createElement("span");
-      susPill.className =
-        med.susInfo.status === "exact"
-          ? "pill pill--exact"
-          : med.susInfo.status === "variant"
-            ? "pill pill--sus"
-            : "pill pill--none";
-      susPill.textContent = med.susInfo.badge;
-      susPill.title = med.susInfo.detail;
-      badges.append(susPill);
-    }
+    const sus = med.susInfo || classifyMedicationSus(med);
+    const susPill = document.createElement("span");
+    susPill.className = sus.inAltoCusto
+      ? "pill pill--high"
+      : sus.inSus
+        ? "pill pill--sus"
+        : "pill pill--none";
+    susPill.textContent = sus.badge;
+    susPill.title = sus.detail;
+    badges.append(susPill);
     if (med.brand) {
       const brandPill = document.createElement("span");
       brandPill.className = "pill pill--brand";
@@ -250,7 +265,54 @@ function renderResults(result) {
     row.append(left, price);
     els.summaryItems.append(row);
   }
+
+  renderSusSidepanelSummary(summary.activeMeds);
   els.resultsCard.classList.remove("is-hidden");
+}
+
+function renderSusSidepanelSummary(activeMeds) {
+  els.susSummaryBox.innerHTML = "";
+  const heading = document.createElement("div");
+  heading.className = "sus-summary-title";
+  heading.textContent = "Cobertura Automática: SUS, RENAME e Alto Custo";
+  els.susSummaryBox.append(heading);
+
+  const enriched = activeMeds.map((m) => ({
+    med: m,
+    sus: m.susInfo || classifyMedicationSus(m),
+  }));
+  const basico = enriched.filter((x) => x.sus.inSus && !x.sus.inAltoCusto);
+  const altoCusto = enriched.filter((x) => x.sus.inAltoCusto);
+  const fora = enriched.filter((x) => !x.sus.inSus);
+
+  const buildGroup = (title, cssMod, items, emptyText) => {
+    const group = document.createElement("div");
+    group.className = `sus-group ${cssMod}`;
+    const strong = document.createElement("strong");
+    strong.textContent = `${title} (${items.length})`;
+    group.append(strong);
+
+    const ul = document.createElement("ul");
+    if (items.length === 0) {
+      const li = document.createElement("li");
+      li.textContent = emptyText;
+      ul.append(li);
+    } else {
+      for (const { med, sus } of items) {
+        const li = document.createElement("li");
+        li.textContent = `${med.label} — ${sus.detail}`;
+        ul.append(li);
+      }
+    }
+    group.append(ul);
+    return group;
+  };
+
+  els.susSummaryBox.append(
+    buildGroup("SUS • RENAME Básica (UBS)", "sus-group--basico", basico, "Nenhum item nesta receita."),
+    buildGroup("Alto Custo • CEAF / RENAME", "sus-group--high", altoCusto, "Nenhum item nesta receita."),
+    buildGroup("Fora da RENAME / Alto Custo", "sus-group--none", fora, "Todos possuem opção no SUS.")
+  );
 }
 
 function sleep(ms) {
@@ -530,8 +592,13 @@ async function runComparison() {
     return;
   }
 
-  const activeVtex = VTEX_STORES.filter((s) => state.enabledStores[s.id] !== false);
-  const activeBrowser = BROWSER_STORES.filter((s) => state.enabledStores[s.id] !== false);
+  const { stores: regionalStores } = getStoresForCep(ALL_STORES, cep, state.showAllStores);
+  const activeVtex = regionalStores.filter(
+    (s) => s.type === "vtex" && (state.enabledStores[s.id] ?? s.defaultEnabled)
+  );
+  const activeBrowser = regionalStores.filter(
+    (s) => s.type === "browser" && (state.enabledStores[s.id] ?? s.defaultEnabled)
+  );
   if (activeVtex.length === 0 && activeBrowser.length === 0) {
     setStatus("Marque pelo menos uma farmácia para consultar.", true);
     return;
@@ -610,10 +677,22 @@ function downloadComparisonHtml() {
 }
 
 function wireEvents() {
+  const applyCepUpdate = () => {
+    const digits = els.cepInput.value.replace(/\D/g, "");
+    if (digits.length !== 8) return;
+    state.cep = digits;
+    els.cepInput.value = formatCep(digits);
+    renderStores();
+    saveState();
+    setStatus("");
+  };
+
+  els.cepInput.addEventListener("input", applyCepUpdate);
   els.cepInput.addEventListener("blur", () => {
     try {
       state.cep = normalizeCep(els.cepInput.value);
       els.cepInput.value = formatCep(state.cep);
+      renderStores();
       saveState();
       setStatus("");
     } catch {
@@ -621,11 +700,10 @@ function wireEvents() {
     }
   });
 
-  els.openPanvelBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: "https://www.panvel.com" }).catch(() => {});
-  });
-  els.openRaiaBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: "https://www.drogaraia.com.br" }).catch(() => {});
+  els.showAllStoresCb.addEventListener("change", () => {
+    state.showAllStores = els.showAllStoresCb.checked;
+    renderStores();
+    saveState();
   });
 
   els.toggleAddBtn.addEventListener("click", () => {
@@ -653,8 +731,6 @@ function wireEvents() {
         expectedCount: els.newCount.value,
         brand: els.newBrand.value,
         quantity: els.newQty.value,
-        susStatus: els.newSusStatus.value,
-        susDetail: els.newSusDetail.value,
       });
       state.medications.push(med);
       saveState();
@@ -676,10 +752,17 @@ function wireEvents() {
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get(["cep", "medications", "enabledStores", "lastResult"]);
+  const stored = await chrome.storage.local.get([
+    "cep",
+    "showAllStores",
+    "medications",
+    "enabledStores",
+    "lastResult",
+  ]);
   if (stored.cep) state.cep = stored.cep;
+  if (typeof stored.showAllStores === "boolean") state.showAllStores = stored.showAllStores;
   if (Array.isArray(stored.medications) && stored.medications.length > 0) {
-    state.medications = stored.medications;
+    state.medications = stored.medications.map(enrichMedicationSus);
   }
   if (stored.enabledStores && typeof stored.enabledStores === "object") {
     state.enabledStores = { ...state.enabledStores, ...stored.enabledStores };
@@ -687,6 +770,7 @@ async function init() {
   if (stored.lastResult) state.lastResult = stored.lastResult;
 
   els.cepInput.value = formatCep(state.cep);
+  els.showAllStoresCb.checked = state.showAllStores;
   renderStores();
   renderMedications();
   renderResults(state.lastResult);

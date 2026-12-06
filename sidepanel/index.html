@@ -23,17 +23,19 @@
           <input id="cep-input" type="text" placeholder="88010-000" maxlength="9">
         </div>
       </div>
+      <div id="region-pill" class="region-pill"></div>
 
       <div class="stores-block">
         <div class="block-head">
-          <span>Farmácias consultadas</span>
+          <span>Farmácias da região</span>
+          <label class="toggle-all-stores">
+            <input id="show-all-stores-cb" type="checkbox">
+            <span>Todas do Brasil</span>
+          </label>
         </div>
         <div id="stores-list" class="stores-list"></div>
-        <div class="pbm-actions">
-          <button id="open-panvel-btn" type="button" class="btn-chip">Abrir Panvel (Login/CEP) ↗</button>
-          <button id="open-raia-btn" type="button" class="btn-chip">Abrir Droga Raia (Login/CEP) ↗</button>
-        </div>
-        <p class="pbm-hint">Faça login na Panvel / Droga Raia uma única vez no seu Chrome para que a extensão capture seus preços já com desconto de laboratório (PBM).</p>
+        <div id="pbm-actions" class="pbm-actions"></div>
+        <p class="pbm-hint">Para redes com login/PBM (ex.: Nissei, Panvel, Droga Raia), abra uma vez para logar e definir seu CEP no Chrome.</p>
       </div>
     </section>
 
@@ -55,18 +57,7 @@
           <label>Laboratório (opcional)<input id="new-brand" type="text" placeholder="ex.: Medley"></label>
           <label>Qtd. caixas<input id="new-qty" type="number" min="1" value="1"></label>
         </div>
-        <label class="full-label">
-          Disponibilidade no SUS
-          <select id="new-sus-status">
-            <option value="none">Fora da RENAME padrão</option>
-            <option value="variant">Princípio ativo no SUS (outra dosagem/formato)</option>
-            <option value="exact">Fornecido exatamente pelo SUS</option>
-          </select>
-        </label>
-        <label class="full-label">
-          Observação SUS (opcional)
-          <input id="new-sus-detail" type="text" placeholder="ex.: Farmácia Básica 50mg">
-        </label>
+        <p class="auto-sus-note">A disponibilidade no SUS, lista RENAME e Alto Custo (CEAF) é identificada automaticamente.</p>
         <div class="form-footer">
           <button id="cancel-add-btn" type="button" class="btn-secondary">Cancelar</button>
           <button type="submit" class="btn-primary btn-sm">Salvar na receita</button>
@@ -88,6 +79,7 @@
       </div>
       <div id="summary-kpis" class="sp-kpis"></div>
       <div id="summary-items" class="summary-items"></div>
+      <div id="sus-summary-box" class="sus-summary-box"></div>
       <div class="report-actions">
         <button id="open-report-btn" type="button" class="btn-primary">Abrir Comparativo Completo ↗</button>
         <button id="export-html-btn" type="button" class="btn-secondary">Exportar HTML</button>

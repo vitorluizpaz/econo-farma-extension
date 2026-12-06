@@ -2,6 +2,7 @@
 
 import { formatCep } from "./matching.js";
 import { summarizeQuotes } from "./summary.js";
+import { classifyMedicationSus } from "./sus_catalog.js";
 
 export function formatBrl(value) {
   const num = Number(value || 0);
@@ -53,21 +54,26 @@ function groupOptimalPlan(activeMeds, bestPerMed) {
   return grouped;
 }
 
-function susStatusKey(spec) {
-  return spec?.susInfo?.status || "none";
+function resolveSus(spec) {
+  return spec?.susInfo || classifyMedicationSus(spec);
+}
+
+function susFilterBucket(spec) {
+  const sus = resolveSus(spec);
+  if (sus.inAltoCusto) return "alto_custo";
+  if (sus.inSus || sus.inRename) return "basico";
+  return "none";
 }
 
 function renderSusBadge(spec, showDetail = false) {
-  const sus = spec?.susInfo;
-  if (!sus) return "";
-  const cls =
-    sus.status === "exact"
-      ? "badge badge--sus-exact"
-      : sus.status === "variant"
-        ? "badge badge--sus-variant"
-        : "badge badge--sus-none";
+  const sus = resolveSus(spec);
+  const cls = sus.inAltoCusto
+    ? "badge badge--sus-high"
+    : sus.inSus
+      ? "badge badge--sus-variant"
+      : "badge badge--sus-none";
   const badge = `<span class="${cls}" title="${escapeHtml(sus.detail)}">${escapeHtml(sus.badge)}</span>`;
-  if (showDetail && (sus.status === "exact" || sus.status === "variant")) {
+  if (showDetail && sus.inSus) {
     return `${badge}<div class="sus-detail">${escapeHtml(sus.detail)}</div>`;
   }
   return badge;
@@ -186,7 +192,7 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
 
       const boxWord = qty === 1 ? "caixa" : "caixas";
       return `
-      <tr data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susStatusKey(spec)}">
+      <tr data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec)}">
         <th scope="row" class="sticky-col med-col">
           <div class="med-title">${escapeHtml(spec.label)}</div>
           <div class="med-pills">
@@ -229,8 +235,9 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
         <input id="med-filter" class="filter-input" type="search" placeholder="Filtrar medicamento..." aria-label="Filtrar medicamento">
         <select id="sus-filter" class="filter-select" aria-label="Filtrar por disponibilidade no SUS">
           <option value="all">Todos os medicamentos</option>
-          <option value="sus">Com princípio ativo no SUS</option>
-          <option value="none">Fora da RENAME padrão</option>
+          <option value="sus">Disponíveis no SUS / RENAME</option>
+          <option value="alto_custo">Alto Custo (CEAF)</option>
+          <option value="none">Fora da RENAME / Alto Custo</option>
         </select>
         <button id="print-btn" type="button" class="btn-secondary">Imprimir / PDF</button>
       </div>
@@ -261,60 +268,50 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
 }
 
 function renderSusSection(activeMeds) {
-  const susMeds = activeMeds.filter((m) => m.susInfo);
-  if (susMeds.length === 0) return "";
+  if (activeMeds.length === 0) return "";
+  const enriched = activeMeds.map((m) => ({ med: m, sus: resolveSus(m) }));
+  const renameBasico = enriched.filter((x) => x.sus.inSus && !x.sus.inAltoCusto);
+  const altoCusto = enriched.filter((x) => x.sus.inAltoCusto);
+  const foraRename = enriched.filter((x) => !x.sus.inSus);
 
-  const withSus = susMeds.filter((m) => m.susInfo.status === "exact" || m.susInfo.status === "variant");
-  const withoutSus = susMeds.filter((m) => m.susInfo.status === "none");
-
-  const withItems =
-    withSus
+  const renderGroup = (list, badgeCls, emptyMsg) =>
+    list
       .map(
-        (m) => `
+        ({ med, sus }) => `
       <li>
         <div class="sus-item-head">
-          <strong>${escapeHtml(m.label)}</strong>
-          <span class="badge badge--sus-variant">${escapeHtml(m.susInfo.component)}</span>
+          <strong>${escapeHtml(med.label)}</strong>
+          <span class="badge ${badgeCls}">${escapeHtml(sus.component)}</span>
         </div>
-        <p>${escapeHtml(m.susInfo.detail)}</p>
+        <p>${escapeHtml(sus.detail)}</p>
       </li>`
       )
-      .join("") || '<li class="sus-empty">Nenhum item desta lista possui princípio ativo padronizado na RENAME.</li>';
-
-  const withoutItems =
-    withoutSus
-      .map(
-        (m) => `
-      <li>
-        <div class="sus-item-head">
-          <strong>${escapeHtml(m.label)}</strong>
-          <span class="badge badge--sus-none">${escapeHtml(m.susInfo.badge)}</span>
-        </div>
-        <p>${escapeHtml(m.susInfo.detail)}</p>
-      </li>`
-      )
-      .join("") || '<li class="sus-empty">Todos os medicamentos possuem opção padronizada.</li>';
+      .join("") || `<li class="sus-empty">${escapeHtml(emptyMsg)}</li>`;
 
   return `
-  <section class="panel" aria-label="Cobertura no SUS">
+  <section class="panel" aria-label="Cobertura no SUS, RENAME e Alto Custo">
     <div class="panel-header">
       <div>
-        <h2>Medicamentos e Cobertura no SUS (RENAME 2024 / CEAF-SC)</h2>
-        <p class="panel-subtitle">Indicação de referência sobre quais fármacos possuem princípio ativo fornecido pelo SUS e em qual apresentação oficial.</p>
+        <h2>Disponibilidade Automática: SUS, RENAME e Alto Custo (CEAF)</h2>
+        <p class="panel-subtitle">Classificação automática dos itens desta comparação na lista nacional RENAME 2024 e no Componente Especializado (Alto Custo).</p>
       </div>
     </div>
-    <div class="sus-grid">
+    <div class="sus-grid sus-grid--three">
       <article class="sus-box sus-box--available">
-        <h3>Com princípio ativo no SUS (${withSus.length})</h3>
-        <ul class="sus-list">${withItems}</ul>
+        <h3>SUS • RENAME Básica (${renameBasico.length})</h3>
+        <ul class="sus-list">${renderGroup(renameBasico, "badge--sus-variant", "Nenhum medicamento na RENAME Básica nesta lista.")}</ul>
+      </article>
+      <article class="sus-box sus-box--high">
+        <h3>Alto Custo • CEAF / RENAME (${altoCusto.length})</h3>
+        <ul class="sus-list">${renderGroup(altoCusto, "badge--sus-high", "Nenhum medicamento no Alto Custo (CEAF) nesta lista.")}</ul>
       </article>
       <article class="sus-box sus-box--absent">
-        <h3>Não padronizados na RENAME federal (${withoutSus.length})</h3>
-        <ul class="sus-list">${withoutItems}</ul>
+        <h3>Fora da RENAME / Alto Custo (${foraRename.length})</h3>
+        <ul class="sus-list">${renderGroup(foraRename, "badge--sus-none", "Todos os itens constam na RENAME ou no CEAF.")}</ul>
       </article>
     </div>
     <p class="sus-disclaimer">
-      <strong>Observação clínica e regional:</strong> para itens marcados com <em>outra apresentação/dosagem</em>, o SUS fornece o princípio ativo padrão (ex.: Lítio 300mg, Ácido Valproico ou Pramipexol 0,125/0,25/1mg), e não a fórmula CR/ER/LP específica — nunca substitua a apresentação sem orientação médica. Consulte também a REMUME local e o CEAF estadual.
+      <strong>Observação clínica e regional:</strong> para itens em que o SUS fornece outra apresentação/dosagem (ex.: Lítio 300mg em vez de CR 450mg, Ácido Valproico em vez de Divalcon ER, ou Pramipexol simples no CEAF em vez de LP 0,375mg), nunca altere dosagem ou liberação prolongada sem orientação médica. Consulte também a REMUME local do seu município.
     </p>
   </section>`;
 }
@@ -386,7 +383,7 @@ function renderMedBreakdown(activeMeds, quotesByStore, summary) {
         : '<span class="badge badge--muted">Sem oferta</span>';
 
       return `
-      <article class="med-card" data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susStatusKey(spec)}">
+      <article class="med-card" data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec)}">
         <header class="med-card-header">
           <div>
             <h3>${escapeHtml(spec.label)}</h3>
@@ -601,11 +598,14 @@ export const REPORT_CSS = `
   .badge--muted { background: #e2e8f0; color: #475569; }
   .badge--sus-exact { background: #ccfbf1; color: #0f766e; }
   .badge--sus-variant { background: #dbeafe; color: #1d4ed8; }
+  .badge--sus-high { background: #ede9fe; color: #6d28d9; }
   .badge--sus-none { background: #f1f5f9; color: #475569; }
   .sus-detail { flex-basis: 100%; font-size: 0.76rem; color: #1e40af; margin-top: 2px; }
-  .sus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .sus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .sus-grid--three { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .sus-box { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface-alt); }
   .sus-box--available { border-color: #93c5fd; background: #f8fbff; }
+  .sus-box--high { border-color: #c4b5fd; background: #faf8ff; }
   .sus-box h3 { margin: 0 0 12px; font-size: 0.98rem; }
   .sus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .sus-list li { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
@@ -713,7 +713,8 @@ export function buildComparisonHtml(medications, quotesByStore, cep, generatedAt
           var matchesTerm = term === "" || name.indexOf(term) !== -1;
           var matchesSus =
             susMode === "all" ||
-            (susMode === "sus" && (susStatus === "exact" || susStatus === "variant")) ||
+            (susMode === "sus" && (susStatus === "basico" || susStatus === "alto_custo")) ||
+            (susMode === "alto_custo" && susStatus === "alto_custo") ||
             (susMode === "none" && susStatus === "none");
           el.classList.toggle("is-hidden", !(matchesTerm && matchesSus));
         });

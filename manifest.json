@@ -14,8 +14,16 @@
     "https://*.precopopular.com.br/*",
     "https://*.saojoaofarmacias.com.br/*",
     "https://*.paguemenos.com.br/*",
+    "https://*.drogariaspacheco.com.br/*",
+    "https://*.drogariasaopaulo.com.br/*",
+    "https://*.drogariavenancio.com.br/*",
+    "https://*.farmaciaindiana.com.br/*",
+    "https://*.extrafarma.com.br/*",
+    "https://*.farmaciasnissei.com.br/*",
     "https://*.panvel.com/*",
-    "https://*.drogaraia.com.br/*"
+    "https://*.drogaraia.com.br/*",
+    "https://*.drogasil.com.br/*",
+    "https://*.araujo.com.br/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js",

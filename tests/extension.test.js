@@ -23,7 +23,9 @@ import {
   normalizeCep,
 } from "../src/core/matching.js";
 import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
+import { getStoresForCep, resolveCepRegion } from "../src/core/regions.js";
 import { summarizeQuotes } from "../src/core/summary.js";
+import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -37,6 +39,9 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   assert.ok(manifest.permissions.includes("storage"));
   assert.ok(manifest.host_permissions.some((h) => h.includes("panvel.com")));
   assert.ok(manifest.host_permissions.some((h) => h.includes("drogaraia.com.br")));
+  assert.ok(manifest.host_permissions.some((h) => h.includes("farmaciasnissei.com.br")));
+  assert.ok(manifest.host_permissions.some((h) => h.includes("drogariaspacheco.com.br")));
+  assert.ok(manifest.host_permissions.some((h) => h.includes("drogariasaopaulo.com.br")));
 
   for (const size of ["16", "48", "128"]) {
     const iconPath = path.join(ROOT, manifest.icons[size]);
@@ -45,19 +50,63 @@ test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   }
 });
 
-test("catálogo padrão inclui os 8 medicamentos com marcação SUS e Medley", () => {
+test("catálogo padrão inclui os 8 medicamentos com SUS automático, RENAME, Alto Custo e Medley", () => {
   const meds = createDefaultMedications();
   assert.equal(meds.length, 8);
   const byKey = Object.fromEntries(meds.map((m) => [m.key, m]));
 
   assert.equal(byKey.pregabalina_150_30.brand, "Medley");
   assert.equal(byKey.pregabalina_150_30.expectedCount, 30);
-  assert.equal(byKey.carbolitium_cr_450_60.susInfo.status, "variant");
-  assert.equal(byKey.divalcon_er_500_60.susInfo.status, "variant");
-  assert.equal(byKey.quera_lp_0375_30.susInfo.status, "variant");
-  assert.equal(byKey.aristab_10_60.susInfo.status, "none");
-  assert.equal(byKey.velija_60_60.susInfo.status, "none");
-  assert.equal(ALL_STORES.length, 6);
+  assert.equal(byKey.carbolitium_cr_450_60.susInfo.inSus, true);
+  assert.equal(byKey.carbolitium_cr_450_60.susInfo.inRename, true);
+  assert.equal(byKey.carbolitium_cr_450_60.susInfo.inAltoCusto, false);
+  assert.equal(byKey.divalcon_er_500_60.susInfo.inSus, true);
+  assert.equal(byKey.divalcon_er_500_60.susInfo.inAltoCusto, false);
+  assert.equal(byKey.quera_lp_0375_30.susInfo.inSus, true);
+  assert.equal(byKey.quera_lp_0375_30.susInfo.inRename, true);
+  assert.equal(byKey.quera_lp_0375_30.susInfo.inAltoCusto, true);
+  assert.equal(byKey.aristab_10_60.susInfo.inSus, false);
+  assert.equal(byKey.velija_60_60.susInfo.inSus, false);
+  assert.equal(ALL_STORES.length, 14);
+});
+
+test("classificação automática SUS/RENAME/Alto Custo funciona sem seleção manual", () => {
+  const fluox = createCustomMedication({ query: "fluoxetina", dosageMg: "20", expectedCount: 30 });
+  assert.equal(fluox.susInfo.inSus, true);
+  assert.equal(fluox.susInfo.inRename, true);
+  assert.equal(fluox.susInfo.inAltoCusto, false);
+
+  const quetiapina = createCustomMedication({ query: "quetiapina", dosageMg: "100", expectedCount: 30 });
+  assert.equal(quetiapina.susInfo.inSus, true);
+  assert.equal(quetiapina.susInfo.inRename, true);
+  assert.equal(quetiapina.susInfo.inAltoCusto, true);
+
+  const lamotrigina = classifyMedicationSus({ label: "Lamotrigina 100mg 30cps" });
+  assert.equal(lamotrigina.inAltoCusto, true);
+
+  const sertralina = createCustomMedication({ query: "sertralina", dosageMg: "50", expectedCount: 30 });
+  assert.equal(sertralina.susInfo.inSus, false);
+  assert.equal(sertralina.susInfo.inRename, false);
+});
+
+test("região por CEP exibe Nissei em Curitiba e adapta grandes redes por UF", () => {
+  const cwb = resolveCepRegion("80010-000");
+  assert.equal(cwb.uf, "PR");
+  assert.ok(cwb.label.includes("Curitiba"));
+  const prStores = getStoresForCep(ALL_STORES, "80010000").stores.map((s) => s.name);
+  assert.ok(prStores.includes("Farmácias Nissei"));
+  assert.ok(prStores.includes("Drogarias Pacheco"));
+  assert.ok(prStores.includes("Drogaria São Paulo"));
+  assert.ok(!prStores.includes("Drogaria Venancio"));
+
+  const bhStores = getStoresForCep(ALL_STORES, "30130-000").stores.map((s) => s.name);
+  assert.ok(bhStores.includes("Drogaria Araujo"));
+  assert.ok(bhStores.includes("Farmácia Indiana"));
+  assert.ok(!bhStores.includes("Farmácias Nissei"));
+
+  const rjStores = getStoresForCep(ALL_STORES, "20040-002").stores.map((s) => s.name);
+  assert.ok(rjStores.includes("Drogaria Venancio"));
+  assert.ok(rjStores.includes("Drogarias Pacheco"));
 });
 
 test("normalizeCep e formatCep validam e formatam CEP", () => {
@@ -435,7 +484,7 @@ test("findCheapestInVtexStore considera campo brand e simulação regional", asy
 });
 
 test("summarizeQuotes e buildComparisonHtml calculam totais, SUS e sanitizam HTML", () => {
-  const meds = createDefaultMedications().slice(0, 2);
+  const meds = createDefaultMedications().slice(0, 4);
   meds[0].quantity = 2;
   const quotesByStore = {
     "Farmácia A": {
@@ -476,8 +525,9 @@ test("summarizeQuotes e buildComparisonHtml calculam totais, SUS e sanitizam HTM
 
   const html = buildComparisonHtml(meds, quotesByStore, "88010000", new Date("2026-12-06T15:00:00Z"));
   assert.ok(html.includes("88010-000"));
-  assert.ok(html.includes("Medicamentos e Cobertura no SUS (RENAME 2024 / CEAF-SC)"));
-  assert.ok(html.includes("SUS • Princípio ativo (300mg)"));
+  assert.ok(html.includes("Disponibilidade Automática: SUS, RENAME e Alto Custo (CEAF)"));
+  assert.ok(html.includes("SUS • RENAME Básica (300mg)"));
+  assert.ok(html.includes("SUS • Alto Custo CEAF (outras doses)"));
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
   assert.ok(!html.includes("javascript:alert(1)"));

@@ -20,7 +20,8 @@ function wireReportFilters() {
       const matchesTerm = term === "" || name.includes(term);
       const matchesSus =
         susMode === "all" ||
-        (susMode === "sus" && (susStatus === "exact" || susStatus === "variant")) ||
+        (susMode === "sus" && (susStatus === "basico" || susStatus === "alto_custo")) ||
+        (susMode === "alto_custo" && susStatus === "alto_custo") ||
         (susMode === "none" && susStatus === "none");
       el.classList.toggle("is-hidden", !(matchesTerm && matchesSus));
     });
