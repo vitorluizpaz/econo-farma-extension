@@ -2220,3 +2220,102 @@ test("Rivotril GOTAS 2,5mg/ml 20ml casa variações reais de farmácias sem acei
   assert.ok(matchesSpec("Dipirona Sódica 500mg/ml Gotas 20ml", dropOnlySpec));
   assert.ok(!matchesSpec("Dipirona Sódica 500mg 20 Comprimidos", dropOnlySpec));
 });
+
+test("item salvo por versão antiga não trava nem derruba a comparação (issue #3)", async () => {
+  // v1.0.0 saved a non-numeric dosage as typed or imported. The account migration keeps it.
+  const shortName = "dipirona sodica gotas adulto";
+  const legacyDosageValue = { key: "legacy_a", query: "dipirona", dosageValue: "([a-z ]+)+!", dosageUnit: "mg" };
+  const legacyDosageMg = { key: "legacy_b", query: "dipirona", dosageMg: "([a-z ]+)+!" };
+  for (const spec of [legacyDosageValue, legacyDosageMg]) {
+    const started = performance.now();
+    assert.equal(matchesSpec(shortName, spec), false);
+    assert.ok(performance.now() - started < 100, `dosage regex must not backtrack (${spec.key})`);
+  }
+
+  // An invalid saved pattern must not throw, so it cannot stop the lookup of a whole store.
+  const badDosage = { key: "legacy_c", query: "dipirona", dosageValue: "(" };
+  assert.doesNotThrow(() => matchesSpec("Dipirona 500mg", badDosage));
+  assert.equal(matchesSpec("Dipirona 500mg", badDosage), false);
+  assert.equal(matchesSpec("Dipirona 500mg", { query: "dipirona", patterns: ["("] }), false);
+  assert.equal(matchesBrowserProduct({ name: "Dipirona 500mg", context: "Dipirona" }, badDosage), false);
+
+  // The other medications of the same store still get their quotes.
+  const meds = [badDosage, ...createDefaultMedications().filter((m) => m.key === "pregabalina_150_30")];
+  const mockFetch = async (url) => {
+    if (url.includes("/regions")) {
+      return { ok: true, status: 200, json: async () => [{ sellers: [{ id: "flp1" }] }] };
+    }
+    if (url.includes("/products/search")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            productName: "Pregabalina 150mg Com 30 Capsulas Generico",
+            brand: "Medley",
+            link: "/preg-medley/p",
+            items: [{ itemId: "2", sellers: [] }],
+          },
+        ],
+      };
+    }
+    if (url.includes("/simulation")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ items: [{ seller: "flp1", availability: "available", sellingPrice: 6157 }] }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  const quotes = await findCheapestInVtexStore(ALL_STORES[0], meds, "88010-000", mockFetch);
+  assert.equal(quotes.pregabalina_150_30.price, 61.57);
+});
+
+test("dosagem informada aceita só números com unidade, inclusive associações (issue #3)", () => {
+  for (const dosageMg of ["abc", "(5+)+", "50mg + 12,5mg ([a-z ]+)+!", "2,5mg/ml (a|a)*", `${"1".repeat(90)}mg`]) {
+    assert.throws(() => createCustomMedication({ query: "dipirona", dosageMg }), /Dosagem inválida/, dosageMg);
+  }
+  const warnings = [];
+  const imported = parsePrescriptionText(
+    JSON.stringify([
+      { nome: "Losartana + Hidroclorotiazida", dosagem: "50mg + 12,5mg ([a-z ]+)+!" },
+      { nome: "Losartana", dosagem: "50mg", laboratorio: "Medley" },
+    ]),
+    warnings,
+  );
+  assert.deepEqual(imported.map((m) => [m.query, m.dosageValue, m.brand]), [["losartana", "50", "Medley"]]);
+  assert.match(warnings.join(" "), /Item 1 não importado\. Dosagem inválida/);
+
+  for (const dosageMg of ["500 + 125 mg", "50mg + 12,5mg", "50/12,5mg", "5mg + 2mg/ml", "2,5mg/ml", "20 mg/5 ml", "200 mcg", "1,5 g"]) {
+    assert.doesNotThrow(() => createCustomMedication({ query: "medicamento", dosageMg }), dosageMg);
+  }
+
+  const clonazepam = createCustomMedication({ query: "clonazepam", dosageMg: "0,5" });
+  assert.equal(clonazepam.dosageValue, "0,5");
+  assert.ok(matchesSpec("Clonazepam 0.5mg 30 comprimidos", clonazepam));
+  assert.ok(matchesSpec("Clonazepam 0,5 mg 30 comprimidos", clonazepam));
+  assert.ok(!matchesSpec("Clonazepam 2mg 30 comprimidos", clonazepam));
+});
+
+test("laboratório com caracteres especiais casa só como texto literal (issue #3)", () => {
+  const [imported] = parsePrescriptionText('[{"nome":"dipirona","laboratorio":"([a-z ]+)+!"}]');
+  const started = performance.now();
+  assert.equal(matchesSpec("dipirona sodica gotas para dor e febre adulto e infantil frasco grande", imported), false);
+  assert.ok(performance.now() - started < 100, "brand regex must not backtrack");
+
+  for (const brand of ["Lab. Brasil", "A+B", "C*D", "E?F", "[G]", "{H}", "I|J", "K\\L", "^M$", "(N)"]) {
+    const med = createCustomMedication({ query: "losartana", dosageMg: "50mg", brand });
+    assert.doesNotThrow(() => matchesSpec(`Losartana 50mg ${brand}`, med), brand);
+    assert.ok(matchesSpec(`Losartana 50mg ${brand} 30 comprimidos`, med), brand);
+    assert.ok(!matchesSpec("Losartana 50mg Medley 30 comprimidos", med), brand);
+  }
+
+  const neo = createCustomMedication({ query: "losartana", dosageMg: "50mg", brand: "Neo Química" });
+  assert.ok(matchesSpec("Losartana Potássica 50mg 30 comprimidos Neo Química", neo));
+  assert.ok(matchesSpec("Losartana Potassica 50mg 30 comprimidos Neo Quimica", neo));
+  assert.ok(!matchesSpec("Losartana Potássica 50mg 30 comprimidos Medley", neo));
+  const noBrand = createCustomMedication({ query: "losartana", dosageMg: "50mg", brand: "  " });
+  assert.equal(noBrand.brand, "");
+  assert.ok(matchesSpec("Losartana 50mg Lab. Brasil 30 comprimidos", noBrand));
+});

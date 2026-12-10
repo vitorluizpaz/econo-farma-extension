@@ -112,10 +112,10 @@ export function extractBottleVolumes(text) {
 
 export function buildLiquidConcentrationPattern(conc) {
   const unitFrag = unitPatternFragment(conc.unit);
-  const numFrag = String(conc.value).replace(/[.,]/g, "[,.]");
+  const numFrag = numberPatternFragment(conc.value);
   if (conc.denom && conc.denom !== 1) {
-    const denomFrag = String(conc.denomRaw || conc.denom).replace(/[.,]/g, "[,.]");
-    const perMlNum = formatCanonicalNumber(conc.perMl).replace(/\./g, "[,.]");
+    const denomFrag = numberPatternFragment(conc.denomRaw || conc.denom);
+    const perMlNum = numberPatternFragment(formatCanonicalNumber(conc.perMl));
     return `\\b(?:${numFrag}\\s*${unitFrag}\\s*\\/\\s*${denomFrag}\\s*ml|${perMlNum}\\s*${unitFrag}\\s*\\/\\s*(?:1\\s*)?ml)\\b`;
   }
   const liquidContextFrag =
@@ -124,7 +124,7 @@ export function buildLiquidConcentrationPattern(conc) {
 }
 
 export function buildVolumePattern(volumeMl) {
-  const cleanNum = formatCanonicalNumber(Number(volumeMl)).replace(/\./g, "[,.]");
+  const cleanNum = numberPatternFragment(formatCanonicalNumber(Number(volumeMl)));
   return `(?<!(?:mg|mcg|ug|µg|ui|g)\\s*\\/\\s*)\\b${cleanNum}\\s*ml\\b`;
 }
 
@@ -162,6 +162,26 @@ function getSpecDosageParts(spec) {
 
 export function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Builds a regex source that matches a number with "." or "," as decimal mark.
+ * Saved medications can hold any text in their dosage fields, so the value is escaped.
+ */
+export function numberPatternFragment(value) {
+  return escapeRegex(String(value).trim()).replace(/\\\.|,/g, "[,.]");
+}
+
+/**
+ * Builds a regex source that matches a brand as literal text, with flexible spaces.
+ * Brands can come from imported prescriptions, so each token is escaped.
+ */
+export function brandPattern(brand) {
+  return stripAccents(String(brand || "").trim())
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(escapeRegex)
+    .join("\\s+");
 }
 
 export function normalizeCep(cep) {
@@ -590,10 +610,10 @@ export function hasConflictingPackOrDosage(productName, spec) {
 
 function buildSingleDosageRegexFragment(comp) {
   const unitFrag = unitPatternFragment(comp.unit);
-  const numFrag = String(comp.value).replace(/[.,]/g, "[,.]");
+  const numFrag = numberPatternFragment(comp.value);
   if (comp.isLiquid && comp.denom && comp.denom !== 1) {
-    const denomFrag = String(comp.denomRaw || comp.denom).replace(/[.,]/g, "[,.]");
-    const perMlNum = formatCanonicalNumber(comp.perMl).replace(/\./g, "[,.]");
+    const denomFrag = numberPatternFragment(comp.denomRaw || comp.denom);
+    const perMlNum = numberPatternFragment(formatCanonicalNumber(comp.perMl));
     return `\\b(?:${numFrag}\\s*${unitFrag}\\s*\\/\\s*${denomFrag}\\s*ml|${perMlNum}\\s*${unitFrag}\\s*\\/\\s*(?:1\\s*)?ml)\\b`;
   }
   if (comp.unit === "mg" && comp.num === 1000) {
@@ -652,8 +672,8 @@ export function compilePatternsForMedication(spec) {
       .join("");
     let comboRegexSource = lookaheads;
     if (comboInfo.components.length === 2 && comboInfo.components[0].unit === comboInfo.components[1].unit) {
-      const n1 = String(comboInfo.components[0].value).replace(/[.,]/g, "[,.]");
-      const n2 = String(comboInfo.components[1].value).replace(/[.,]/g, "[,.]");
+      const n1 = numberPatternFragment(comboInfo.components[0].value);
+      const n2 = numberPatternFragment(comboInfo.components[1].value);
       const u = unitPatternFragment(comboInfo.components[1].unit);
       const compactPair = `(?:\\b${n1}\\s*[+/]\\s*${n2}\\s*${u}|\\b${n2}\\s*[+/]\\s*${n1}\\s*${u})`;
       comboRegexSource = `(?:${lookaheads}|${compactPair})`;
@@ -664,7 +684,8 @@ export function compilePatternsForMedication(spec) {
     if (dosageParts?.isLiquid) {
       compiled.push(new RegExp(buildLiquidConcentrationPattern(dosageParts), "i"));
     } else if (dosageParts?.value) {
-      const cleanNum = dosageParts.value.replace(/[.,]/g, "[,.]");
+      // dosageValue of an item saved by an older version can hold any text.
+      const cleanNum = numberPatternFragment(dosageParts.value);
       const numVal = Number(dosageParts.value.replace(",", "."));
       if (dosageParts.unit === "mg" && numVal === 1000) {
         compiled.push(/\b(?:1000\s*mg|1(?:[.,]0+)?\s*g)\b/i);
@@ -673,9 +694,10 @@ export function compilePatternsForMedication(spec) {
       }
     }
   }
-  if (spec.brand) {
-    const cleanBrand = escapeRegex(stripAccents(spec.brand.trim())).replace(/\s+/g, "\\s+");
-    compiled.push(new RegExp(`\\b${cleanBrand}\\b`, "i"));
+  const cleanBrand = brandPattern(spec.brand);
+  if (cleanBrand) {
+    // Lookarounds instead of \b, so that brands such as "(N)" or "[G]" also match.
+    compiled.push(new RegExp(`(?<!\\w)${cleanBrand}(?!\\w)`, "i"));
   }
   if (spec.expectedVolumeMl != null && Number(spec.expectedVolumeMl) > 0) {
     compiled.push(new RegExp(buildVolumePattern(Number(spec.expectedVolumeMl)), "i"));
@@ -726,17 +748,22 @@ export function matchesSpec(candidateText, spec) {
   if (!normalized || hasConflictingPackOrDosage(normalized, spec)) {
     return false;
   }
-  const patterns = compilePatternsForMedication(spec);
-  if (
-    patterns.length > 0 &&
-    patterns.every((re) => {
-      re.lastIndex = 0;
-      return re.test(normalized);
-    })
-  ) {
-    return true;
+  try {
+    const patterns = compilePatternsForMedication(spec);
+    if (
+      patterns.length > 0 &&
+      patterns.every((re) => {
+        re.lastIndex = 0;
+        return re.test(normalized);
+      })
+    ) {
+      return true;
+    }
+    return canMatchDosageOmittedLiquid(normalized, spec);
+  } catch {
+    // A saved item with an invalid pattern must not stop the lookup of the other items.
+    return false;
   }
-  return canMatchDosageOmittedLiquid(normalized, spec);
 }
 
 export function matchesBrowserProduct(product, spec) {
