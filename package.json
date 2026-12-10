@@ -7,5 +7,5 @@
     "test": "node --test tests/*.test.js",
     "pack": "rm -f dist/farma-economia-extension.zip && mkdir -p dist && zip -r dist/farma-economia-extension.zip manifest.json LICENSE icons background sidepanel report src -x '*.DS_Store'"
   },
-  "license": "Apache-2.0"
+  "license": "CC-BY-NC-4.0"
 }

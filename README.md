@@ -40,7 +40,18 @@ npm test
 
 ## Licença
 
-Apache-2.0 — consulte [LICENSE](LICENSE).
+Copyright 2026 Vitor Luiz Paz.
+
+Distribuído sob a **Creative Commons Atribuição-NãoComercial 4.0 Internacional** (CC BY-NC 4.0, SPDX: `CC-BY-NC-4.0`). O texto completo está em [LICENSE](LICENSE) e em <https://creativecommons.org/licenses/by-nc/4.0/legalcode.pt>.
+
+- **Permite:** copiar, redistribuir, adaptar e modificar o código, só para fins **não comerciais**.
+- **Exige:** dar o crédito ao autor, incluir um link para a licença e indicar se você fez alterações.
+- **Proíbe:** uso com finalidade principalmente comercial ou de compensação financeira (por exemplo, vender a extensão ou um derivado dela) sem autorização prévia do titular.
+- **Não oferece:** garantia de qualquer tipo, nem licença de patentes ou de marcas.
+
+Para uso comercial, fale com o titular dos direitos.
+
+O pacote gerado por `npm run pack` já inclui o arquivo `LICENSE`.
 
 ## Teste
 Teste de acesso do repositório
