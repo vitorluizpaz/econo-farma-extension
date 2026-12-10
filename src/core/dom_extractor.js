@@ -191,43 +191,6 @@ function collectAttributeContext(card, anchor) {
   return extra;
 }
 
-function pickCardTitle(card, anchor) {
-  let picked = "";
-  const titleSelectors = [
-    "h2",
-    "h3",
-    "h4",
-    "[class*='title' i]",
-    "[class*='name' i]",
-    "[data-testid*='name' i]",
-    "[data-testid*='title' i]",
-  ];
-  for (const selector of titleSelectors) {
-    const el = card.querySelector(selector);
-    if (el) {
-      const txt = stripPriceNoise(getSpacedText(el));
-      if (txt.length >= 4) {
-        picked = txt;
-        break;
-      }
-    }
-  }
-
-  const attrTexts = collectAttributeContext(card, anchor);
-  if (picked) {
-    const firstWord = picked.split(/\s+/)[0].toLowerCase();
-    const richer = attrTexts.find(
-      (t) =>
-        t.length > picked.length + 4 &&
-        (picked.endsWith("...") || picked.endsWith("…") || t.toLowerCase().includes(firstWord))
-    );
-    return richer || picked;
-  }
-
-  if (attrTexts.length > 0) return attrTexts[0];
-  return stripPriceNoise(getSpacedText(anchor));
-}
-
 function hasDisjointPricedLinks(card) {
   const hrefs = new Set();
   for (const a of card.querySelectorAll("a[href]")) {

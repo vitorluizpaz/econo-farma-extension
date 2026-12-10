@@ -1,11 +1,24 @@
 {
   "name": "econo-farma-extension",
   "version": "1.0.2",
+  "private": true,
   "description": "EconoFarma — Extensão Chrome MV3 comparadora de preços de medicamentos por CEP com suporte a PBM logado, Farmácia Popular e SUS (RENAME/CEAF).",
   "type": "module",
-  "scripts": {
-    "test": "node --test tests/*.test.js",
-    "pack": "rm -f dist/econo-farma-extension.zip && mkdir -p dist && zip -r dist/econo-farma-extension.zip manifest.json LICENSE privacy.html icons background sidepanel report src -x '*.DS_Store'"
+  "engines": {
+    "node": ">=22"
   },
-  "license": "CC-BY-NC-4.0"
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test tests/*.test.js",
+    "pack": "node scripts/pack.mjs",
+    "validate": "node scripts/validate-extension.mjs",
+    "check": "npm run lint && npm test && npm run pack && npm run validate -- --zip dist/econo-farma-extension.zip",
+    "version": "node scripts/sync-version.mjs && git add manifest.json"
+  },
+  "license": "CC-BY-NC-4.0",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
+  }
 }
