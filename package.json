@@ -7,5 +7,5 @@
     "test": "node --test tests/*.test.js",
     "pack": "rm -f dist/econo-farma-extension.zip && mkdir -p dist && zip -r dist/econo-farma-extension.zip manifest.json LICENSE privacy.html icons background sidepanel report src -x '*.DS_Store'"
   },
-  "license": "Apache-2.0"
+  "license": "CC-BY-NC-4.0"
 }

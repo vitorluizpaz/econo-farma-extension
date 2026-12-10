@@ -9,7 +9,7 @@
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0d9488?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm)
 [![Versão](https://img.shields.io/badge/Versão-1.0.2-0f766e?style=flat-square)](manifest.json)
 [![Testes](https://img.shields.io/badge/Testes-42%20passando%20(node%3Atest)-10b981?style=flat-square)](tests/extension.test.js)
-[![Licença](https://img.shields.io/badge/Licença-Apache--2.0-334155?style=flat-square)](LICENSE)
+[![Licença](https://img.shields.io/badge/Licença-CC%20BY--NC%204.0-334155?style=flat-square)](LICENSE)
 
 [**Instalar na Chrome Web Store**](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm) ·
 [**Site Oficial & Tutorial**](https://vitorluizpaz.github.io/econofarma/) ·
@@ -237,4 +237,12 @@ npm run pack
 
 ## Licença
 
-Distribuído sob a licença **Apache-2.0** — consulte [LICENSE](LICENSE).
+Copyright 2026 Vitor Luiz Paz.
+
+Distribuído sob a **Creative Commons Atribuição-NãoComercial 4.0 Internacional** (`CC-BY-NC-4.0`). O texto completo está em [LICENSE](LICENSE) e em <https://creativecommons.org/licenses/by-nc/4.0/legalcode.pt>.
+
+- **Permite:** copiar, redistribuir, adaptar e modificar o código apenas para fins **não comerciais**.
+- **Exige:** atribuir os devidos créditos ao autor, incluir link para a licença e indicar alterações realizadas.
+- **Proíbe:** uso com finalidade principalmente comercial ou compensação financeira sem autorização prévia do titular dos direitos.
+
+O pacote gerado por `npm run pack` já inclui o arquivo `LICENSE`.
