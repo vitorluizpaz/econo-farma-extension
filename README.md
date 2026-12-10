@@ -41,3 +41,6 @@ npm test
 ## Licença
 
 Apache-2.0 — consulte [LICENSE](LICENSE).
+
+## Teste
+Teste de acesso do repositório
