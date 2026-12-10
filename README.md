@@ -246,27 +246,40 @@ npm run check
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | PR, push na `main`, manual | ESLint, actionlint, testes no Node 22 e 24, gera e valida o `.zip` (artefato por 14 dias) |
 | [`codeql.yml`](.github/workflows/codeql.yml) | PR, push na `main`, toda segunda | Análise de segurança do JavaScript/TypeScript (inclui as Edge Functions) e dos workflows |
-| [`release.yml`](.github/workflows/release.yml) | push de tag `vX.Y.Z` | Roda o CI, gera o `.zip` + SHA-256, atesta a proveniência e cria o GitHub Release |
+| [`release.yml`](.github/workflows/release.yml) | push de tag `vX.Y.Z` | Roda o CI, gera o `.zip` + SHA-256, atesta a proveniência, cria o GitHub Release e, com as credenciais configuradas, envia para a Chrome Web Store |
 
 O Dependabot abre PRs semanais para as GitHub Actions (fixadas por SHA) e para as dependências npm.
 
 ### Publicar uma versão
 
 ```bash
+npm ci
+git switch main
+git pull --ff-only
 npm version patch   # ou minor / major: altera package.json e manifest.json, faz commit e cria a tag
-git push --follow-tags
+git push origin main --follow-tags
 ```
 
-O release falha se a tag, o `package.json` e o `manifest.json` não tiverem a mesma versão.
+Execute com a árvore de trabalho limpa, após integrar as alterações na `main`. O release falha se a tag, o `package.json` e o `manifest.json` não tiverem a mesma versão, ou se o commit da tag não estiver na `main`. Use versões numéricas, sem sufixos como `-beta`, e sempre maiores que a versão publicada na loja.
 
 ### Envio automático para a Chrome Web Store (opcional)
 
-O job `chrome-web-store` envia o `.zip` e o submete para revisão pela [API v2 da Chrome Web Store](https://developer.chrome.com/docs/webstore/using-api). Para ativar:
+O job `chrome-web-store` envia o mesmo `.zip` do GitHub Release e o submete para revisão pela [API v2 da Chrome Web Store](https://developer.chrome.com/docs/webstore/using-api). Após aprovação, o Google publica automaticamente com a visibilidade já configurada na loja. A análise do Google continua obrigatória.
 
-1. Crie o environment `chrome-web-store` em *Settings → Environments* e adicione revisores obrigatórios, para aprovar cada envio.
-2. No environment, cadastre os secrets `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` e `CWS_REFRESH_TOKEN`.
-3. Cadastre as variables `CWS_PUBLISHER_ID` (ID da conta de desenvolvedor) e `CWS_EXTENSION_ID` (`flaoodkmncdnjopciiahjjodpfodpelm`).
-4. Crie a variable de repositório `CWS_PUBLISH` com o valor `true`.
+Configuração única pelo administrador:
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), ative a **Chrome Web Store API** e crie uma **conta de serviço**. Não é necessário atribuir papéis do projeto Google Cloud a ela.
+2. Adicione o e-mail dessa conta de serviço em **Chrome Web Store Developer Dashboard → Conta → Conta de serviço**, conforme o [guia oficial](https://developer.chrome.com/docs/webstore/service-accounts).
+3. Na conta de serviço, gere uma chave JSON. Em **GitHub → Settings → Secrets and variables → Actions → Secrets**, cadastre o conteúdo completo como `CWS_SERVICE_ACCOUNT_JSON`. Não salve essa chave no repositório nem dentro da extensão.
+4. Na aba **Variables**, configure `CWS_PUBLISHER_ID` (ID em **Publisher → Settings** da loja) e `CWS_EXTENSION_ID` (`flaoodkmncdnjopciiahjjodpfodpelm`).
+5. Crie o environment `chrome-web-store` em **Settings → Environments**, sem revisores obrigatórios para permitir o envio automático por tag.
+6. Depois de configurar o acesso, defina a variable de **repositório** `CWS_PUBLISH` como `true`. Enquanto estiver ausente ou `false`, as tags geram apenas o GitHub Release.
+
+Se já houver integração OAuth, é possível usar os três secrets `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` e `CWS_REFRESH_TOKEN` no lugar do JSON. Se o JSON estiver presente, ele tem prioridade. Credenciais e IDs também podem ficar no environment `chrome-web-store`; o sinalizador `CWS_PUBLISH` deve ficar no repositório.
+
+O envio possui limite de tempo, espera o processamento assíncrono do ZIP e só submete após o upload concluir. Uma reexecução reconhece a versão já publicada ou em revisão. Se outra versão estiver em revisão ou aguardando publicação manual, o job para com uma mensagem, sem cancelar a submissão existente. Os envios à loja são serializados para não disputar o mesmo rascunho.
+
+Para acompanhar, abra **Actions → Release → Chrome Web Store**. Se faltar configuração, o job informa os nomes das variáveis ausentes. Não é preciso compartilhar as chaves com quem cria as tags.
 
 ---
 

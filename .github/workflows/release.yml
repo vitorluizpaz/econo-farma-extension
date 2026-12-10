@@ -37,6 +37,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require a production tag on main
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
 
       # No dependency cache here: this job publishes files.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -67,10 +73,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: >-
-          gh release create "$TAG"
-          dist/econo-farma-extension-*.zip dist/econo-farma-extension-*.zip.sha256
-          --verify-tag --generate-notes --title "$TAG"
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/econo-farma-extension-*.zip dist/econo-farma-extension-*.zip.sha256 --clobber
+          else
+            gh release create "$TAG" dist/econo-farma-extension-*.zip dist/econo-farma-extension-*.zip.sha256 --verify-tag --generate-notes --title "$TAG"
+          fi
 
   chrome-web-store:
     name: Chrome Web Store
@@ -79,7 +87,10 @@ jobs:
     if: vars.CWS_PUBLISH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Add required reviewers to this environment to approve each submission.
+    concurrency:
+      group: chrome-web-store-publish
+      cancel-in-progress: false
+    # No required reviewers: pushing a production tag authorizes submission.
     environment:
       name: chrome-web-store
       url: https://chromewebstore.google.com/detail/${{ vars.CWS_EXTENSION_ID }}
@@ -103,6 +114,7 @@ jobs:
 
       - name: Upload and submit for review
         env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
