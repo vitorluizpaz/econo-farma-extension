@@ -4,18 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacidade — EconoFarma</title>
+  <link rel="stylesheet" href="src/assets/brand.css">
   <style>
-    body { margin: 0; background: #f7f8fa; color: #0f172a; font: 15.5px/1.65 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-    main { max-width: 780px; margin: 32px auto; padding: 32px; background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.085); border-radius: 14px; }
-    h1 { margin-top: 0; line-height: 1.2; letter-spacing: -0.02em; }
-    h2 { margin-top: 28px; font-size: 18px; letter-spacing: -0.015em; }
-    a { color: #0f766e; }
+    /* Brand tokens (--ef-*) come from src/assets/brand.css. The fallbacks keep the page readable without it. */
+    body { margin: 0; background: var(--ef-papel, #FAFAF7); color: var(--ef-tinta, #0B1A14); font: 16px/1.65 var(--ef-fonte, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif); -webkit-font-smoothing: antialiased; }
+    main { max-width: 780px; margin: 32px auto; padding: 32px; background: var(--ef-branco, #FFFFFF); border: 1px solid var(--ef-borda, #DFE0DB); border-radius: var(--ef-raio-cartao, 16px); }
+    h1 { display: flex; align-items: center; gap: 12px; margin-top: 0; font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.03em; }
+    h2 { margin-top: 32px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+    p, li { color: var(--ef-texto-2, #4A5550); }
+    strong { color: var(--ef-tinta, #0B1A14); font-weight: 600; }
+    code { font-size: 0.9em; background: var(--ef-trilho, #F1F2EE); border-radius: var(--ef-raio-selo, 6px); padding: 1px 5px; }
+    a { color: var(--ef-verde, #157A4F); text-underline-offset: 2px; }
+    a:hover { color: var(--ef-verde-hover, #0F6640); }
+    .brand-symbol { width: 32px; height: 32px; flex-shrink: 0; }
+    .brand-symbol__square { fill: var(--ef-verde, #157A4F); }
+    .brand-symbol__cross { fill: var(--ef-branco, #FFFFFF); }
     @media (max-width: 800px) { main { margin: 0; border-radius: 0; border: 0; padding: 24px; } }
   </style>
 </head>
 <body>
 <main>
-  <h1>Privacidade no EconoFarma</h1>
+  <h1><svg class="brand-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="brand-symbol__square" width="24" height="24" rx="6"/><path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/></svg>Privacidade no EconoFarma</h1>
   <p>Esta política descreve o tratamento de dados pela extensão <strong>EconoFarma — Comparador de Preços</strong>, versão 1.0.2. Atualizada em 9 de dezembro de 2026.</p>
 
   <h2>Dados usados e finalidade</h2>
