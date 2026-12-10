@@ -5,20 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EconoFarma — Comparativo Completo</title>
   <style id="report-style"></style>
+  <link rel="stylesheet" href="../src/assets/brand.css">
   <style>
+    /* Brand tokens (--ef-*) come from src/assets/brand.css. */
     .ext-topbar {
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(246, 247, 249, 0.86);
+      background: rgba(250, 250, 247, 0.92);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+      border-bottom: 1px solid var(--ef-divisor);
     }
     .ext-topbar-inner {
       max-width: 1320px;
       margin: 0 auto;
-      padding: 11px 24px;
+      padding: 12px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -27,68 +29,65 @@
     .ext-brand {
       display: inline-flex;
       align-items: center;
-      gap: 9px;
-      font-weight: 700;
-      font-size: 14.5px;
-      letter-spacing: -0.02em;
-      color: #0f172a;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 18px;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: var(--ef-tinta);
     }
     .ext-brand-mark {
       width: 24px;
       height: 24px;
       flex-shrink: 0;
-      border-radius: 7px;
-      box-shadow: 0 2px 6px rgba(13, 148, 136, 0.22);
     }
+    .ext-brand-mark .brand-symbol__square { fill: var(--ef-verde); }
+    .ext-brand-mark .brand-symbol__cross { fill: var(--ef-branco); }
     .ext-actions {
       display: flex;
       align-items: center;
       gap: 8px;
     }
     .ext-btn {
-      padding: 7px 13px;
-      border-radius: 8px;
-      border: 1px solid rgba(15, 23, 42, 0.12);
-      background: #ffffff;
-      color: #0f172a;
-      font-weight: 600;
-      font-size: 12.5px;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: var(--ef-raio-campo);
+      border: 1px solid var(--ef-tinta);
+      background: var(--ef-branco);
+      color: var(--ef-tinta);
+      font: inherit;
+      font-weight: 500;
+      font-size: 14px;
       cursor: pointer;
       transition: background 0.15s ease, border-color 0.15s ease;
     }
-    .ext-btn:hover { background: #f1f5f9; }
+    .ext-btn:hover { background: var(--ef-trilho); }
     .ext-btn--primary {
-      background: #0f172a;
-      border-color: #0f172a;
-      color: #ffffff;
+      background: var(--ef-verde);
+      border-color: var(--ef-verde);
+      color: var(--ef-branco);
     }
-    .ext-btn--primary:hover { background: #1e293b; }
+    .ext-btn--primary:hover { background: var(--ef-verde-hover); border-color: var(--ef-verde-hover); }
     .empty-state {
       max-width: 480px;
       margin: 72px auto;
-      background: #ffffff;
-      border: 1px solid rgba(15, 23, 42, 0.08);
-      border-radius: 14px;
+      background: var(--ef-branco);
+      border: 1px solid var(--ef-borda);
+      border-radius: var(--ef-raio-cartao);
       padding: 32px;
       text-align: center;
     }
+    .empty-state h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+    .empty-state p { margin: 0; color: var(--ef-texto-2); }
   </style>
 </head>
 <body>
   <header class="ext-topbar no-print">
     <div class="ext-topbar-inner">
       <div class="ext-brand">
-        <svg class="ext-brand-mark" viewBox="0 0 128 128" aria-hidden="true">
-          <defs>
-            <linearGradient id="efTopBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#0f172a"/>
-              <stop offset="55%" stop-color="#0f5f58"/>
-              <stop offset="100%" stop-color="#0d9488"/>
-            </linearGradient>
-          </defs>
-          <rect width="128" height="128" rx="30" fill="url(#efTopBg)"/>
-          <path d="M52 26h24v26h26v24H76v26H52V76H26V52h26z" fill="#ffffff"/>
-          <circle cx="96" cy="96" r="14" fill="#14b8a6" stroke="#0f172a" stroke-width="5"/>
+        <svg class="ext-brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect class="brand-symbol__square" width="24" height="24" rx="6"/>
+          <path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/>
         </svg>
         <span>EconoFarma</span>
       </div>

@@ -4,24 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EconoFarma — Side Panel</title>
+  <link rel="stylesheet" href="../src/assets/brand.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="sp-header">
     <div class="sp-brand">
-      <svg class="sp-brand-mark" viewBox="0 0 128 128" aria-hidden="true">
-        <defs>
-          <linearGradient id="spEfBg" x1="10" y1="8" x2="118" y2="120" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#0f172a"/>
-            <stop offset="52%" stop-color="#0f4d48"/>
-            <stop offset="100%" stop-color="#0d9488"/>
-          </linearGradient>
-        </defs>
-        <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#spEfBg)"/>
-        <path d="M52 28 H76 A4 4 0 0 1 80 32 V48 H96 A4 4 0 0 1 100 52 V76 A4 4 0 0 1 96 80 H80 V96 A4 4 0 0 1 76 100 H52 A4 4 0 0 1 48 96 V80 H32 A4 4 0 0 1 28 76 V52 A4 4 0 0 1 32 48 H48 V32 A4 4 0 0 1 52 28 Z" fill="#ffffff"/>
-        <circle cx="94" cy="94" r="18" fill="#0f172a"/>
-        <circle cx="94" cy="94" r="14" fill="#2dd4bf"/>
-        <path d="M87.5 94.5 L92 99 L101 89.5" fill="none" stroke="#0f172a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <svg class="sp-brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect class="brand-symbol__square" width="24" height="24" rx="6"/>
+        <path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/>
       </svg>
       <div class="sp-brand-copy">
         <h1>EconoFarma</h1>
@@ -132,7 +123,7 @@
           <li>Sem limite de medicamentos por receita</li>
           <li>Raio por CEP, leitura PDF/QR e SUS automático</li>
         </ul>
-        <button id="paywall-checkout-btn" type="button" class="btn-primary btn-full">Desbloquear Vitalício — R$ 30,00 ↗</button>
+        <button id="paywall-checkout-btn" type="button" class="btn-primary btn-l btn-full">Desbloquear Vitalício — R$ 30,00 ↗</button>
         <div class="paywall-secondary-row">
           <button id="paywall-refresh-btn" type="button" class="btn-secondary btn-sm">Já paguei — Verificar acesso</button>
           <button id="paywall-toggle-code-btn" type="button" class="btn-toggle btn-toggle--coupon" aria-expanded="false" aria-controls="activation-code-form">Tenho um cupom</button>
@@ -247,7 +238,7 @@
 
     <div class="run-bar">
       <p class="pbm-hint">Ao comparar, apenas os termos dos medicamentos e o CEP são enviados às farmácias selecionadas. Ferramenta informativa — confirme preços e prescrição na farmácia. <a href="../privacy.html" target="_blank" rel="noopener">Privacidade e exclusão de dados</a></p>
-      <button id="compare-btn" type="button" class="btn-primary btn-full">Comparar Preços Agora</button>
+      <button id="compare-btn" type="button" class="btn-primary btn-l btn-full">Comparar Preços Agora</button>
       <div id="status-box" class="status-box is-hidden"></div>
     </div>
 

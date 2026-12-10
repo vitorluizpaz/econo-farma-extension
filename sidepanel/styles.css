@@ -1,21 +1,23 @@
+/*
+ * Side panel styles.
+ * Brand tokens (--ef-*) come from src/assets/brand.css (EconoFarma brand manual v1.0).
+ * The local variables below keep the names that the rest of this file uses.
+ */
 :root {
-  --bg: #f5f7f9;
-  --surface: #ffffff;
-  --surface-subtle: #f9fafb;
-  --ink: #0f172a;
-  --ink-soft: #475569;
-  --ink-muted: #64748b;
-  --hairline: rgba(15, 23, 42, 0.08);
-  --hairline-strong: rgba(15, 23, 42, 0.13);
-  --emerald: #0d9488;
-  --emerald-hover: #0f766e;
-  --emerald-deep: #065f46;
-  --emerald-tint: #f0fdf9;
-  --warn-bg: #fffbeb;
-  --warn-ink: #92400e;
-  --danger: #b91c1c;
-  --radius: 14px;
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 8px 20px -14px rgba(15, 23, 42, 0.1);
+  --bg: var(--ef-papel);
+  --surface: var(--ef-branco);
+  --surface-subtle: var(--ef-papel);
+  --ink: var(--ef-tinta);
+  --ink-soft: var(--ef-texto-2);
+  --ink-muted: var(--ef-legenda);
+  --hairline: var(--ef-borda);
+  --hairline-strong: var(--ef-controle);
+  --emerald: var(--ef-verde);
+  --emerald-hover: var(--ef-verde-hover);
+  --emerald-deep: var(--ef-verde);
+  --emerald-tint: var(--ef-menta);
+  --danger: var(--ef-erro);
+  --radius: var(--ef-raio-cartao);
 }
 
 * {
@@ -24,16 +26,27 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background:
-    radial-gradient(ellipse 100% 180px at 50% 0%, rgba(13, 148, 136, 0.055), transparent 72%),
-    var(--bg);
+  font-family: var(--ef-fonte);
+  background: var(--bg);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-variant-numeric: tabular-nums;
+  accent-color: var(--ef-verde);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ef-verde);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -42,7 +55,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.16);
+  background: var(--ef-controle);
   border-radius: 999px;
 }
 
@@ -50,16 +63,16 @@ body {
   background: transparent;
 }
 
-/* Sticky frosted editorial topbar matching report.html */
+/* Header and logo (01 Logo). The wordmark is 0.75 x the symbol height. */
 .sp-header {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(247, 248, 250, 0.88);
+  background: rgba(250, 250, 247, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--hairline);
-  padding: 10px 14px;
+  border-bottom: 1px solid var(--ef-divisor);
+  padding: 12px 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -74,24 +87,17 @@ body {
 }
 
 .sp-brand-mark {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
-  border-radius: 7px;
-  box-shadow: 0 2px 6px rgba(13, 148, 136, 0.22);
 }
 
-.section-title-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.brand-symbol__square {
+  fill: var(--ef-verde);
 }
 
-.ui-ico {
-  width: 14px;
-  height: 14px;
-  color: var(--emerald-hover);
-  flex-shrink: 0;
+.brand-symbol__cross {
+  fill: var(--ef-branco);
 }
 
 .sp-brand-copy {
@@ -102,94 +108,112 @@ body {
 
 .sp-header h1 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
   color: var(--ink);
-  line-height: 1.15;
+  line-height: 1;
 }
 
 .sp-subtitle {
-  font-size: 11px;
+  margin-top: 3px;
+  font-size: 12px;
   color: var(--ink-muted);
-  font-weight: 500;
   line-height: 1.2;
 }
 
 .sp-pill {
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  color: var(--ink-soft);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 4px 8px;
-  border-radius: 999px;
+  background: var(--ef-menta);
+  color: var(--ef-verde);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 7px;
+  border-radius: var(--ef-raio-selo);
   white-space: nowrap;
 }
 
+.section-title-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--ef-verde);
+  flex-shrink: 0;
+}
+
+/* Layout and cards (04 Componentes: cards radius 16, no elevation) */
 .shell {
   padding: 12px 12px 20px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
 
 .app-view {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
 
 .sp-card {
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 13px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-/* Form controls */
+/* Fields: label 12 px, Controle border, green border on focus */
 input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="number"],
 select,
 textarea {
-  font-family: inherit;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 9px;
+  border: 1px solid var(--ef-controle);
+  border-radius: var(--ef-raio-campo);
   background: var(--surface);
   color: var(--ink);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  border-color: var(--emerald);
-  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+  border-color: var(--ef-verde);
+  box-shadow: inset 0 0 0 1px var(--ef-verde);
 }
 
 input[type="checkbox"] {
-  accent-color: var(--emerald);
+  accent-color: var(--ef-verde);
 }
 
-/* Headers & text links */
+select:disabled {
+  background: var(--ef-trilho);
+  color: var(--ink-muted);
+}
+
+/* Section headers and text buttons */
 .block-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 6px 10px;
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--ink);
+}
+
+.block-head strong {
+  font-weight: 600;
 }
 
 .head-actions {
@@ -208,82 +232,78 @@ input[type="checkbox"] {
   border: none;
   background: none;
   padding: 0;
-  color: var(--emerald-hover);
-  font-weight: 600;
-  font-size: 11.5px;
+  color: var(--ef-verde);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: color 0.15s ease, opacity 0.15s ease;
 }
 
 .btn-link:hover {
-  color: var(--ink);
+  color: var(--ef-verde-hover);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .btn-link--danger {
-  color: var(--danger);
+  color: var(--ink-soft);
   padding: 0 2px;
 }
 
 .btn-link--danger:hover {
-  color: #991b1b;
+  color: var(--danger);
 }
 
+/* Selection chip (04 Componentes): active = Menta + green border, inactive = white */
 .btn-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   white-space: nowrap;
   flex-shrink: 0;
-  border: 1px solid var(--hairline-strong);
-  background: #ffffff;
-  color: var(--emerald-hover);
-  padding: 4px 8px;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 11px;
+  height: 30px;
+  border: 1px solid var(--ef-controle);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 10px;
+  border-radius: var(--ef-raio-campo);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-toggle:hover {
-  background: var(--emerald-tint);
-  border-color: rgba(15, 118, 110, 0.35);
-  color: var(--ink);
+  border-color: var(--ef-verde);
+  color: var(--ef-verde);
 }
 
 .btn-toggle.is-active,
 .btn-toggle[aria-expanded="true"] {
-  background: var(--emerald);
-  border-color: var(--emerald);
-  color: #ffffff;
-  box-shadow: 0 2px 6px -1px rgba(15, 118, 110, 0.32);
+  background: var(--ef-menta);
+  border-color: var(--ef-verde);
+  color: var(--ef-verde);
 }
 
 .btn-toggle .toggle-caret {
   width: 11px;
   height: 11px;
-  opacity: 0.8;
   transition: transform 0.16s ease;
 }
 
 .btn-toggle.is-active .toggle-caret,
 .btn-toggle[aria-expanded="true"] .toggle-caret {
   transform: rotate(180deg);
-  opacity: 1;
 }
 
 .btn-plus {
   display: inline-block;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1;
 }
 
 .sp-muted {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   font-weight: 400;
 }
@@ -292,14 +312,15 @@ input[type="checkbox"] {
   display: none !important;
 }
 
-/* Auth View */
+/* Auth view */
 .auth-card {
-  gap: 13px;
+  gap: 14px;
 }
 
 .auth-intro h2 {
-  margin: 0 0 3px;
-  font-size: 15px;
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -308,54 +329,59 @@ input[type="checkbox"] {
   margin: 0;
 }
 
+/* Segmented control (04 Componentes): Trilho track, white active segment */
 .auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
-  background: #f1f5f9;
+  background: var(--ef-trilho);
   padding: 3px;
-  border-radius: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.04);
+  border-radius: var(--ef-raio-campo);
 }
 
 .auth-tab {
+  height: 32px;
   border: none;
   background: transparent;
   color: var(--ink-soft);
-  font-weight: 600;
-  font-size: 12px;
-  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
   border-radius: 7px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.auth-tab:hover {
+  color: var(--ink);
 }
 
 .auth-tab.is-active {
   background: var(--surface);
   color: var(--ink);
-  font-weight: 700;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 0 0 1px var(--ef-borda);
 }
 
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .auth-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 
 .auth-field input {
   width: 100%;
-  padding: 8px 10px;
-  font-size: 12.5px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .auth-forgot {
@@ -363,13 +389,12 @@ input[type="checkbox"] {
   margin-top: 2px;
 }
 
-/* Account Bar & Panel */
+/* Account bar and panel */
 .account-bar {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
-  padding: 8px 11px;
+  border-radius: var(--ef-raio-botao-l);
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -385,14 +410,13 @@ input[type="checkbox"] {
 }
 
 .account-avatar {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
-  background: var(--ink);
-  color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  background: var(--ef-tinta);
+  color: var(--ef-branco);
+  font-size: 11px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -406,8 +430,8 @@ input[type="checkbox"] {
 }
 
 .account-meta strong {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -423,13 +447,12 @@ input[type="checkbox"] {
 .account-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
 .account-panel {
-  background: var(--surface-subtle);
-  border-color: var(--hairline-strong);
+  background: var(--ef-papel);
 }
 
 .account-created {
@@ -439,36 +462,35 @@ input[type="checkbox"] {
 .delete-account-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .btn-danger-outline {
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger);
   background: var(--surface);
   color: var(--danger);
-  border-radius: 9px;
-  font-weight: 600;
+  border-radius: var(--ef-raio-campo);
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .btn-danger-outline:hover:not(:disabled) {
-  background: #fef2f2;
-  border-color: #f87171;
+  background: var(--ef-trilho);
 }
 
-/* Plan Banner & Paywall */
+/* Plan banner */
 .plan-banner {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 11px;
-  padding: 8px 11px;
+  border-radius: var(--ef-raio-botao-l);
+  padding: 9px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 
@@ -484,31 +506,32 @@ input[type="checkbox"] {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--emerald);
+  background: var(--ef-verde);
   flex-shrink: 0;
 }
 
+/* Notices use neutrals: the manual keeps green for action and savings, Nota for notices. */
 .plan-banner--locked {
-  background: var(--warn-bg);
-  border-color: rgba(217, 119, 6, 0.25);
-  color: var(--warn-ink);
+  background: var(--ef-trilho);
+  border-color: var(--ef-controle);
+  color: var(--ink);
 }
 
 .plan-banner--locked > span::before {
-  background: #d97706;
+  background: var(--ef-nota);
 }
 
 .plan-banner--pro {
-  background: var(--emerald-tint);
-  border-color: rgba(13, 148, 136, 0.22);
-  color: var(--emerald-deep);
+  background: var(--ef-menta);
+  border-color: var(--ef-menta);
+  color: var(--ef-verde);
 }
 
+/* Plan card (04 Componentes, Cartao de plano): green border 1.5 px */
 .paywall-card {
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-  gap: 10px;
+  border: 1.5px solid var(--ef-verde);
+  background: var(--surface);
+  gap: 12px;
 }
 
 .paywall-head {
@@ -520,27 +543,25 @@ input[type="checkbox"] {
 
 .paywall-eyebrow {
   display: block;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--emerald-hover);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-muted);
 }
 
 .paywall-head h2 {
   margin: 2px 0 0;
-  font-size: 15px;
+  font-size: 17px;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
 
 .paywall-price {
-  background: var(--ink);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  color: var(--ef-verde);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -553,17 +574,17 @@ input[type="checkbox"] {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--ink-soft);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .paywall-list li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .paywall-list li::before {
@@ -571,18 +592,19 @@ input[type="checkbox"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
-  border-radius: 999px;
-  background: rgba(13, 148, 136, 0.12);
-  color: var(--emerald-hover);
-  font-size: 9.5px;
-  font-weight: 800;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ef-raio-selo);
+  background: var(--ef-menta);
+  color: var(--ef-verde);
+  font-size: 10px;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
 .paywall-secondary-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -596,17 +618,18 @@ input[type="checkbox"] {
 .activation-code-form input {
   flex: 1;
   min-width: 0;
-  padding: 7px 10px;
-  font-size: 12px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-/* CEP & Radius */
+/* CEP and radius fields */
 .cep-radius-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
 }
 
 .cep-col,
@@ -619,34 +642,38 @@ input[type="checkbox"] {
 
 .cep-col label,
 .radius-col label {
-  font-weight: 600;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 
 .cep-col input,
 .radius-col select {
   width: 100%;
-  padding: 7px 9px;
-  font-size: 12.5px;
-  font-weight: 600;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
-.cep-col input {
-  text-align: center;
+.radius-col select {
+  padding-right: 8px;
 }
 
 .region-pill {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--emerald-deep);
-  background: var(--emerald-tint);
-  border: 1px solid rgba(13, 148, 136, 0.2);
-  border-radius: 9px;
-  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ef-verde);
+  background: var(--ef-menta);
+  border-radius: var(--ef-raio-campo);
+  padding: 7px 10px;
 }
 
-/* Pharmacies */
+.region-pill:empty {
+  display: none;
+}
+
+/* Pharmacy chips: active = Menta + green border, inactive = white */
 .stores-block {
   display: flex;
   flex-direction: column;
@@ -657,10 +684,14 @@ input[type="checkbox"] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--ink-muted);
+  color: var(--ink-soft);
   cursor: pointer;
+}
+
+.toggle-all-stores input {
+  margin: 0;
 }
 
 .stores-list {
@@ -675,52 +706,58 @@ input[type="checkbox"] {
   align-items: center;
   gap: 4px 6px;
   min-width: 0;
-  font-size: 11.5px;
+  min-height: 36px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--ink-soft);
-  background: var(--surface-subtle);
+  background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 9px;
+  border-radius: var(--ef-raio-campo);
   padding: 7px 8px;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.store-check input {
+  margin: 0;
 }
 
 .store-check:hover {
-  border-color: var(--hairline-strong);
-  background: var(--surface);
+  border-color: var(--ef-controle);
 }
 
 .store-check:has(input:checked) {
-  background: var(--surface);
-  border-color: rgba(13, 148, 136, 0.42);
+  background: var(--ef-menta);
+  border-color: var(--ef-verde);
   color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(13, 148, 136, 0.08);
+}
+
+.store-dist,
+.store-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: var(--ef-raio-selo);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .store-dist {
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--emerald-deep);
-  background: rgba(13, 148, 136, 0.1);
-  padding: 1px 6px;
-  border-radius: 999px;
+  color: var(--ef-verde);
+  background: var(--surface);
+  border: 1px solid var(--ef-borda);
   margin-left: auto;
-  white-space: nowrap;
 }
 
 .store-tag {
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--ink-muted);
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  padding: 1px 5px;
-  border-radius: 999px;
+  color: var(--ink-soft);
+  background: var(--ef-trilho);
   margin-left: auto;
-  white-space: nowrap;
-  flex-shrink: 0;
+}
+
+.store-check:has(input:checked) .store-tag {
+  background: var(--surface);
 }
 
 .store-check .store-dist + .store-tag {
@@ -728,19 +765,19 @@ input[type="checkbox"] {
 }
 
 .radius-note {
-  padding: 7px 10px;
-  border-radius: 9px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--hairline);
-  font-size: 11px;
+  padding: 8px 10px;
+  border-radius: var(--ef-raio-campo);
+  background: var(--ef-trilho);
+  font-size: 12px;
   color: var(--ink-soft);
   line-height: 1.4;
 }
 
 .radius-note--warn {
-  background: var(--warn-bg);
-  border-color: rgba(217, 119, 6, 0.24);
-  color: var(--warn-ink);
+  background: var(--surface);
+  border: 1px solid var(--ef-controle);
+  border-left: 3px solid var(--ef-nota);
+  color: var(--ink);
 }
 
 .pbm-actions {
@@ -749,29 +786,34 @@ input[type="checkbox"] {
   gap: 6px;
 }
 
+.pbm-actions:empty {
+  display: none;
+}
+
 .btn-chip {
   flex: 1;
   min-width: 120px;
-  padding: 6px 9px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--ef-controle);
+  border-radius: var(--ef-raio-campo);
   background: var(--surface);
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, color 0.15s ease;
 }
 
 .btn-chip:hover {
-  background: var(--emerald-tint);
-  border-color: rgba(13, 148, 136, 0.35);
-  color: var(--emerald-deep);
+  border-color: var(--ef-verde);
+  color: var(--ef-verde);
 }
 
 .pbm-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   line-height: 1.45;
 }
@@ -782,75 +824,88 @@ input[type="checkbox"] {
   text-underline-offset: 2px;
 }
 
-/* RX Importer & Add Med Form */
+.pbm-hint a:hover {
+  color: var(--ef-verde);
+}
+
+/* Digital prescription import and add form */
 .rx-box {
-  border: 1px solid rgba(13, 148, 136, 0.25);
-  background: var(--emerald-tint);
-  border-radius: 11px;
-  padding: 11px;
+  border: 1px solid var(--hairline);
+  background: var(--ef-papel);
+  border-radius: var(--ef-raio-botao-l);
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .rx-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  color: var(--emerald-deep);
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.rx-head strong {
+  font-weight: 600;
 }
 
 .rx-drop {
-  border: 1px dashed rgba(13, 148, 136, 0.5);
-  border-radius: 9px;
+  border: 1px dashed var(--ef-controle);
+  border-radius: var(--ef-raio-campo);
   background: var(--surface);
-  padding: 9px 10px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--ink);
   cursor: pointer;
 }
 
+.rx-drop:hover {
+  border-color: var(--ef-verde);
+}
+
 .rx-drop input[type="file"] {
-  font-size: 11px;
+  font-size: 12px;
   max-width: 100%;
 }
 
 .rx-qr-box {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: 9px;
+  background: var(--ef-menta);
+  border-radius: var(--ef-raio-campo);
   padding: 8px 10px;
-  font-size: 11px;
-  color: #1e3a8a;
+  font-size: 12px;
+  color: var(--ink);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   word-break: break-word;
 }
 
 .rx-text-wrap {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
 }
 
 .rx-text-wrap textarea {
   width: 100%;
   resize: vertical;
-  padding: 7px 9px;
-  font-size: 11.5px;
+  padding: 8px 10px;
+  font-size: 13px;
 }
 
 .rx-preview {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 9px;
-  padding: 9px;
+  border-radius: var(--ef-raio-botao-l);
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -859,16 +914,20 @@ input[type="checkbox"] {
 .rx-preview-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 150px;
+  gap: 6px;
+  max-height: 160px;
   overflow-y: auto;
 }
 
 .rx-preview-item {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.rx-preview-item strong {
+  font-weight: 500;
 }
 
 .rx-preview-actions {
@@ -881,28 +940,28 @@ input[type="checkbox"] {
 }
 
 .add-form {
-  border: 1px solid rgba(15, 118, 110, 0.25);
-  background: #f5faf9;
-  border-radius: 11px;
-  padding: 11px;
+  border: 1px solid var(--hairline);
+  background: var(--ef-papel);
+  border-radius: var(--ef-raio-botao-l);
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
 }
 
 .add-form label {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 
@@ -910,18 +969,19 @@ input[type="checkbox"] {
 .add-form select {
   width: 100%;
   min-width: 0;
-  padding: 7px 8px;
-  font-size: 12px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .auto-sus-note {
   margin: 0;
-  font-size: 11px;
-  color: var(--ink-soft);
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  padding: 7px 9px;
+  font-size: 12px;
+  color: var(--ef-verde);
+  background: var(--ef-menta);
+  border-radius: var(--ef-raio-campo);
+  padding: 8px 10px;
 }
 
 .form-footer {
@@ -930,40 +990,40 @@ input[type="checkbox"] {
   gap: 8px;
 }
 
-/* Medications List */
+/* Medication rows (04 Componentes, Linha de medicamento): name 14/500, dividers */
 .meds-empty {
   text-align: center;
   padding: 16px 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-muted);
-  border: 1px dashed var(--hairline-strong);
-  border-radius: 10px;
-  background: var(--surface-subtle);
+  border: 1px dashed var(--ef-controle);
+  border-radius: var(--ef-raio-botao-l);
+  background: var(--ef-papel);
 }
 
 .meds-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  max-height: 295px;
+  max-height: 320px;
   overflow-y: auto;
   padding-right: 2px;
 }
 
 .med-item {
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  padding: 9px 10px;
-  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--ef-divisor);
+  padding: 10px 2px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  gap: 6px;
 }
 
-.med-item:hover {
-  background: var(--surface);
-  border-color: var(--hairline-strong);
+.med-item:first-child {
+  padding-top: 2px;
+}
+
+.med-item:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .med-item--off {
@@ -976,15 +1036,20 @@ input[type="checkbox"] {
   gap: 8px;
 }
 
+.med-top input[type="checkbox"] {
+  margin: 2px 0 0;
+  flex-shrink: 0;
+}
+
 .med-title-wrap {
   flex: 1;
   min-width: 0;
 }
 
 .med-title {
-  font-weight: 600;
-  font-size: 12.5px;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
   color: var(--ink);
 }
 
@@ -995,66 +1060,46 @@ input[type="checkbox"] {
   margin-top: 4px;
 }
 
+/* Badges: radius 6. Menta marks public supply (SUS, Farmácia Popular). */
 .pill {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: var(--ef-raio-selo);
   border: 1px solid transparent;
 }
 
-.pill--sus {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border-color: rgba(29, 78, 216, 0.14);
+.pill--sus,
+.pill--exact,
+.pill--fp {
+  background: var(--ef-menta);
+  color: var(--ef-verde);
 }
 
 .pill--high {
-  background: #f5f3ff;
-  color: #6d28d9;
-  border-color: rgba(109, 40, 217, 0.14);
+  background: var(--surface);
+  color: var(--ef-verde);
+  border-color: var(--ef-verde);
 }
 
-.pill--exact {
-  background: #f0fdf9;
-  color: var(--emerald-hover);
-  border-color: rgba(13, 148, 136, 0.2);
-}
-
-.pill--fp {
-  background: #ecfdf5;
-  color: #166534;
-  border-color: rgba(22, 101, 52, 0.18);
-}
-
-.pill--fp-warn {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  border-color: rgba(146, 64, 14, 0.18);
+.pill--fp-warn,
+.pill--brand {
+  background: var(--surface);
+  color: var(--ink-soft);
+  border-color: var(--ef-controle);
 }
 
 .pill--remume {
-  background: #e0f2fe;
-  color: #075985;
-  border-color: rgba(7, 89, 133, 0.16);
+  background: var(--ef-trilho);
+  color: var(--ink);
+  border-color: var(--ef-borda);
 }
 
-.pill--remume-soft {
-  background: #f0f9ff;
-  color: #0369a1;
-  border-color: rgba(3, 105, 161, 0.16);
-}
-
+.pill--remume-soft,
 .pill--none {
-  background: #f1f5f9;
-  color: var(--ink-muted);
-  border-color: rgba(15, 23, 42, 0.06);
-}
-
-.pill--brand {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  border-color: rgba(146, 64, 14, 0.16);
+  background: var(--ef-trilho);
+  color: var(--ink-soft);
 }
 
 .med-controls {
@@ -1062,120 +1107,138 @@ input[type="checkbox"] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-left: 21px;
 }
 
 .qty-box {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  border: 1px solid var(--ef-controle);
+  border-radius: var(--ef-raio-campo);
+  overflow: hidden;
 }
 
 .qty-btn {
-  width: 23px;
-  height: 23px;
-  border: 1px solid var(--hairline-strong);
-  background: var(--surface);
+  width: 28px;
+  border: none;
+  background: var(--ef-trilho);
   color: var(--ink);
-  border-radius: 7px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .qty-btn:hover {
-  background: #f1f5f9;
-  border-color: rgba(15, 23, 42, 0.25);
+  background: var(--ef-divisor);
+  color: var(--ef-verde);
 }
 
 .qty-val {
-  font-weight: 700;
-  font-size: 12px;
-  min-width: 18px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .del-btn {
   border: none;
   background: none;
-  color: #94a3b8;
-  font-size: 15px;
+  color: var(--ink-muted);
+  font-size: 18px;
+  line-height: 1;
   cursor: pointer;
-  padding: 0 4px;
-  border-radius: 6px;
+  padding: 2px 5px;
+  border-radius: var(--ef-raio-selo);
   transition: color 0.15s ease, background 0.15s ease;
 }
 
 .del-btn:hover {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.08);
+  color: var(--ink);
+  background: var(--ef-trilho);
 }
 
-/* Primary & Secondary Buttons */
-.btn-primary {
-  border: none;
-  border-radius: 10px;
-  padding: 10px 14px;
-  background: var(--ink);
-  color: #ffffff;
-  font-weight: 600;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+/* Buttons (04 Componentes): L 48 px radius 12, M 40 px radius 9, hover #0F6640 */
+.btn-primary,
+.btn-secondary {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--ef-raio-campo);
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-primary {
+  border: 1px solid var(--ef-verde);
+  background: var(--ef-verde);
+  color: var(--ef-branco);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #1e293b;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+  background: var(--ef-verde-hover);
+  border-color: var(--ef-verde-hover);
 }
 
-.btn-primary:active:not(:disabled) {
-  transform: translateY(0.5px);
+.btn-secondary {
+  border: 1px solid var(--ef-tinta);
+  background: var(--surface);
+  color: var(--ink);
 }
 
-.btn-primary:disabled {
-  opacity: 0.42;
+.btn-secondary:hover:not(:disabled) {
+  background: var(--ef-trilho);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 #compare-btn:disabled {
   cursor: wait;
 }
 
+.btn-l {
+  height: 48px;
+  border-radius: var(--ef-raio-botao-l);
+  font-size: 15px;
+}
+
 .btn-sm {
-  padding: 7px 12px;
-  font-size: 12px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.btn-danger-outline.btn-sm {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
 }
 
 .btn-full {
   width: 100%;
 }
 
-.btn-secondary {
-  border: 1px solid var(--hairline-strong);
-  border-radius: 10px;
-  padding: 9px 13px;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+/* Buttons in one row use one height. */
+.form-footer > button {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: rgba(15, 23, 42, 0.22);
+.activation-code-form .btn-sm {
+  height: auto;
 }
 
-.btn-secondary:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-/* Action Bar, Status & Report Buttons */
+/* Run bar, status and report actions */
 .run-bar {
   display: flex;
   flex-direction: column;
@@ -1183,82 +1246,78 @@ input[type="checkbox"] {
 }
 
 .status-box {
-  background: var(--surface);
-  border: 1px solid var(--hairline-strong);
-  border-left: 3px solid var(--emerald);
+  background: var(--ef-menta);
   color: var(--ink);
-  padding: 8px 11px;
-  border-radius: 9px;
-  font-size: 11.5px;
-  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: var(--ef-raio-campo);
+  font-size: 13px;
   line-height: 1.45;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .status-box.is-error {
-  background: #fef2f2;
-  border-color: #fecaca;
-  border-left: 3px solid #dc2626;
-  color: #991b1b;
+  background: var(--surface);
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 
 .report-actions {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-/* Prominent Promotional Coupon Section */
+/* Coupon section */
 .coupon-footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 11px 12px;
-  border-radius: 12px;
-  border: 1.5px dashed rgba(13, 148, 136, 0.38);
-  background: linear-gradient(135deg, #f0fdf9 0%, #ecfdf5 100%);
-  box-shadow: 0 2px 8px -4px rgba(13, 148, 136, 0.14);
+  padding: 12px;
+  border-radius: var(--ef-raio-cartao);
+  border: 1px dashed var(--ef-controle);
+  background: var(--surface);
 }
 
 .coupon-cta-note {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--emerald-deep);
-  line-height: 1.3;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.35;
 }
 
 .coupon-discreet-btn {
   width: 100%;
   justify-content: space-between;
-  padding: 9px 13px;
-  font-size: 13px;
-  font-weight: 700;
-  border-radius: 10px;
-  border-color: rgba(13, 148, 136, 0.34);
-  color: var(--emerald-hover);
-  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05);
+  height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
 }
 
 .btn-toggle--coupon {
-  padding: 6px 11px;
-  font-size: 12px;
-  font-weight: 700;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 
+/* Chevron drawn with borders: Geist has no "▾" glyph. */
 .coupon-discreet-btn::after,
 .btn-toggle--coupon::after {
-  content: "▾";
-  font-size: 11.5px;
-  line-height: 1;
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
   transition: transform 0.16s ease;
 }
 
 .coupon-discreet-btn[aria-expanded="true"]::after,
 .btn-toggle--coupon[aria-expanded="true"]::after {
-  transform: rotate(180deg);
+  margin-bottom: -3px;
+  transform: rotate(225deg);
 }
 
 .coupon-footer .activation-code-form input {
-  padding: 8px 11px;
-  font-size: 12.5px;
+  height: 40px;
+  font-size: 14px;
 }
