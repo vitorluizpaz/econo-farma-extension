@@ -8,7 +8,8 @@
 
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0d9488?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm)
 [![Versão](https://img.shields.io/badge/Versão-1.0.2-0f766e?style=flat-square)](manifest.json)
-[![Testes](https://img.shields.io/badge/Testes-42%20passando%20(node%3Atest)-10b981?style=flat-square)](tests/extension.test.js)
+[![CI](https://img.shields.io/github/actions/workflow/status/vitorluizpaz/econo-farma-extension/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/vitorluizpaz/econo-farma-extension/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/vitorluizpaz/econo-farma-extension/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/vitorluizpaz/econo-farma-extension/actions/workflows/codeql.yml)
 [![Licença](https://img.shields.io/badge/Licença-CC%20BY--NC%204.0-334155?style=flat-square)](LICENSE)
 
 [**Instalar na Chrome Web Store**](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm) ·
@@ -44,6 +45,7 @@ O **EconoFarma** é uma extensão **Google Chrome Manifest V3** (zero-build em E
 - [Instalação local no Chrome (modo desenvolvedor)](#instalação-local-no-chrome-modo-desenvolvedor)
 - [Configuração do backend (Supabase + Mercado Pago)](#configuração-do-backend-supabase--mercado-pago)
 - [Testes automatizados e empacotamento (`.zip`)](#testes-automatizados-e-empacotamento-zip)
+- [CI/CD e release](#cicd-e-release)
 - [Privacidade e transparência](#privacidade-e-transparência)
 - [Licença](#licença)
 
@@ -133,8 +135,11 @@ flowchart LR
 econo-farma-extension/
 ├── manifest.json                         # Manifesto Chrome Extension MV3 (v1.0.2)
 ├── privacy.html                          # Política de privacidade (LGPD + Chrome Web Store)
-├── package.json                          # Scripts de teste (npm test) e pacote CWS (npm run pack)
+├── package.json                          # Scripts: lint, test, pack, validate, check
+├── eslint.config.js                      # Regras do ESLint (flat config)
 ├── STORE_SUBMISSION.md                   # Checklist e textos prontos da Chrome Web Store
+├── .github/                              # Workflows de CI, CodeQL, release e Dependabot
+├── scripts/                              # Pacote .zip, validação, versão e envio à Chrome Web Store
 ├── icons/                                # Ícones do EconoFarma (16px, 48px, 128px)
 ├── store-assets/                         # Capturas 1280x800 e banner 440x280 da loja
 ├── background/
@@ -218,12 +223,50 @@ on conflict (code) do update
 ## Testes automatizados e empacotamento (`.zip`)
 
 ```bash
-# Executar os 42 testes automatizados (Node native test runner)
+# Instalar as ferramentas de desenvolvimento (ESLint)
+npm ci
+
+# Executar os testes automatizados (Node native test runner)
 npm test
 
 # Gerar o pacote limpo para Chrome Web Store em dist/econo-farma-extension.zip
 npm run pack
+
+# Lint + testes + pacote + validação: o mesmo que o CI roda
+npm run check
 ```
+
+`npm run validate` confere o `manifest.json` (MV3, versão igual à do `package.json`, arquivos referenciados), se cada `import`, `src`/`href` e caminho interno aponta para um arquivo que entra no pacote, e se nenhum script é carregado de fora (proibido no MV3). Com `-- --zip <arquivo>`, confere também o conteúdo do `.zip`.
+
+---
+
+## CI/CD e release
+
+| Workflow | Quando roda | O que faz |
+| --- | --- | --- |
+| [`ci.yml`](.github/workflows/ci.yml) | PR, push na `main`, manual | ESLint, actionlint, testes no Node 22 e 24, gera e valida o `.zip` (artefato por 14 dias) |
+| [`codeql.yml`](.github/workflows/codeql.yml) | PR, push na `main`, toda segunda | Análise de segurança do JavaScript/TypeScript (inclui as Edge Functions) e dos workflows |
+| [`release.yml`](.github/workflows/release.yml) | push de tag `vX.Y.Z` | Roda o CI, gera o `.zip` + SHA-256, atesta a proveniência e cria o GitHub Release |
+
+O Dependabot abre PRs semanais para as GitHub Actions (fixadas por SHA) e para as dependências npm.
+
+### Publicar uma versão
+
+```bash
+npm version patch   # ou minor / major: altera package.json e manifest.json, faz commit e cria a tag
+git push --follow-tags
+```
+
+O release falha se a tag, o `package.json` e o `manifest.json` não tiverem a mesma versão.
+
+### Envio automático para a Chrome Web Store (opcional)
+
+O job `chrome-web-store` envia o `.zip` e o submete para revisão pela [API v2 da Chrome Web Store](https://developer.chrome.com/docs/webstore/using-api). Para ativar:
+
+1. Crie o environment `chrome-web-store` em *Settings → Environments* e adicione revisores obrigatórios, para aprovar cada envio.
+2. No environment, cadastre os secrets `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` e `CWS_REFRESH_TOKEN`.
+3. Cadastre as variables `CWS_PUBLISHER_ID` (ID da conta de desenvolvedor) e `CWS_EXTENSION_ID` (`flaoodkmncdnjopciiahjjodpfodpelm`).
+4. Crie a variable de repositório `CWS_PUBLISH` com o valor `true`.
 
 ---
 
