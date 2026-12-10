@@ -1,10 +1,12 @@
 /** Renderiza o relatório comparativo salvo em chrome.storage.local na aba da extensão. */
 
+import { getAuthState } from "../src/core/auth.js";
 import { formatCep } from "../src/core/matching.js";
 import {
   REPORT_CSS,
   buildComparisonHtml,
   buildReportMainHtml,
+  escapeHtml,
 } from "../src/core/report_html.js";
 
 function wireReportFilters() {
@@ -19,9 +21,13 @@ function wireReportFilters() {
     document.querySelectorAll("[data-med-row]").forEach((el) => {
       const name = el.getAttribute("data-med-name") || "";
       const susStatus = el.getAttribute("data-sus-status") || "none";
+      const inFp = el.getAttribute("data-fp") === "1";
+      const inRemume = el.getAttribute("data-remume") === "1";
       const matchesTerm = term === "" || name.includes(term);
       const matchesSus =
         susMode === "all" ||
+        (susMode === "fp" && inFp) ||
+        (susMode === "remume" && inRemume) ||
         (susMode === "sus" && (susStatus === "basico" || susStatus === "alto_custo")) ||
         (susMode === "alto_custo" && susStatus === "alto_custo") ||
         (susMode === "none" && susStatus === "none");
@@ -38,24 +44,41 @@ function wireReportFilters() {
 async function render() {
   document.getElementById("report-style").textContent = REPORT_CSS;
   const root = document.getElementById("report-root");
+  const { currentAccount } = await getAuthState();
+  if (!currentAccount) {
+    root.innerHTML = `
+      <div class="empty-state">
+        <h2>Sessão encerrada</h2>
+        <p>Faça login na extensão EconoFarma para visualizar o comparativo.</p>
+      </div>`;
+    return;
+  }
+
   const { lastResult } = await chrome.storage.local.get("lastResult");
 
-  if (!lastResult) {
+  if (!lastResult || (lastResult.accountId && lastResult.accountId !== currentAccount.id)) {
     root.innerHTML = `
       <div class="empty-state">
         <h2>Nenhuma comparação encontrada ainda</h2>
-        <p>Abra o painel lateral da extensão FarmaEconomia e clique em <strong>Comparar Preços Agora</strong>.</p>
+        <p>Abra o painel lateral da extensão EconoFarma e clique em <strong>Comparar Preços Agora</strong>.</p>
       </div>`;
     return;
   }
 
   document.title = `Comparativo_Medicamentos_CEP_${formatCep(lastResult.cep)}`;
 
+  const reportOptions = {
+    radiusKm: lastResult.radiusKm || 0,
+    storeDistances: lastResult.storeDistances || {},
+  };
+
   root.innerHTML = buildReportMainHtml(
     lastResult.medications,
     lastResult.quotesByStore,
     lastResult.cep,
-    new Date(lastResult.generatedAt)
+    new Date(lastResult.generatedAt),
+    Array.isArray(lastResult.warnings) ? lastResult.warnings : [],
+    reportOptions
   );
   wireReportFilters();
 
@@ -69,7 +92,9 @@ async function render() {
       lastResult.medications,
       lastResult.quotesByStore,
       lastResult.cep,
-      new Date(lastResult.generatedAt)
+      new Date(lastResult.generatedAt),
+      Array.isArray(lastResult.warnings) ? lastResult.warnings : [],
+      reportOptions
     );
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -84,4 +109,6 @@ async function render() {
   });
 }
 
-render();
+render().catch((err) => {
+  document.getElementById("report-root").innerHTML = `<div class="empty-state"><h2>Não foi possível abrir a comparação</h2><p>${escapeHtml(err.message)}</p></div>`;
+});

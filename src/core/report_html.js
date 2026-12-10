@@ -1,8 +1,8 @@
 /** Gerador de relatório HTML comparativo remédio a remédio com marcação SUS. */
 
 import { formatCep } from "./matching.js";
-import { summarizeQuotes } from "./summary.js";
-import { classifyMedicationSus } from "./sus_catalog.js";
+import { isValidQuote, summarizeQuotes } from "./summary.js";
+import { classifyMedicationSus, resolveRemumeMunicipality } from "./sus_catalog.js";
 
 export function formatBrl(value) {
   const num = Number(value || 0);
@@ -54,88 +54,144 @@ function groupOptimalPlan(activeMeds, bestPerMed) {
   return grouped;
 }
 
-function resolveSus(spec) {
-  return spec?.susInfo || classifyMedicationSus(spec);
+function resolveSus(spec, cep = "") {
+  return classifyMedicationSus(spec, cep ? { cep } : undefined);
 }
 
-function susFilterBucket(spec) {
-  const sus = resolveSus(spec);
+function susFilterBucket(spec, cep = "") {
+  const sus = resolveSus(spec, cep);
   if (sus.inAltoCusto) return "alto_custo";
   if (sus.inSus || sus.inRename) return "basico";
   return "none";
 }
 
-function renderSusBadge(spec, showDetail = false) {
-  const sus = resolveSus(spec);
-  const cls = sus.inAltoCusto
-    ? "badge badge--sus-high"
-    : sus.inSus
-      ? sus.status === "exact"
-        ? "badge badge--sus-exact"
-        : "badge badge--sus-variant"
-      : "badge badge--sus-none";
-  const badge = `<span class="${cls}" title="${escapeHtml(sus.detail)}">${escapeHtml(sus.badge)}</span>`;
-  if (showDetail && sus.inSus) {
-    return `${badge}<div class="sus-detail">${escapeHtml(sus.detail)}</div>`;
-  }
-  return badge;
+function cleanSellerLabel(rawName, sellerId) {
+  const cleaned = String(rawName || "")
+    .replace(/\s*-\s*\d{11,14}\s*-\s*/g, " • ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return sellerId ? String(sellerId) : "";
+  return cleaned;
 }
 
-function renderKpiCards(activeMeds, summary, optimalPlan) {
+function formatQuoteSource(quote) {
+  if (!quote) return "";
+  if (quote.seller === "browser-pbm") {
+    return "Página do site (sessão/PBM)";
+  }
+  const sellerId = String(quote.seller || "").trim();
+  const sellerLabel = cleanSellerLabel(quote.sellerName, sellerId);
+  if (quote.availabilityVerified === false || quote.source === "vtex-catalog") {
+    return sellerLabel && sellerLabel !== "1"
+      ? `Catálogo online • ${sellerLabel}`
+      : "Catálogo online";
+  }
+  if (sellerLabel && sellerLabel !== "1") {
+    return `CEP • filial ${sellerLabel}`;
+  }
+  return "CEP • loja online";
+}
+
+function inferStoreChannelLabel(storeQuotes) {
+  const quotes = Object.values(storeQuotes || {}).filter(isValidQuote);
+  if (quotes.length === 0) return "";
+  if (quotes.some((q) => q.seller === "browser-pbm")) return "Aba PBM";
+  return "Sem PBM";
+}
+
+function renderSusBadge(spec, showDetail = false, cep = "") {
+  const sus = resolveSus(spec, cep);
+  const cls = sus.inAltoCusto
+    ? "tag tag--sus-high"
+    : sus.inSus
+      ? sus.status === "exact"
+        ? "tag tag--sus-exact"
+        : "tag tag--sus-variant"
+      : "tag tag--sus-none";
+  const badge = `<span class="${cls}" title="${escapeHtml(sus.detail)}">${escapeHtml(sus.badge)}</span>`;
+  const fpBadge = sus.inFarmaciaPopular
+    ? `<span class="${sus.farmaciaPopularStatus === "exact" ? "tag tag--fp" : "tag tag--fp-warn"}" title="${escapeHtml(sus.farmaciaPopularDetail)}">${escapeHtml(sus.farmaciaPopularBadge)}</span>`
+    : "";
+  const remumeBadge =
+    sus.inRemume && (!sus.inSus || sus.remumeStatus === "city")
+      ? `<span class="${sus.remumeStatus === "city" ? "tag tag--remume" : "tag tag--remume-soft"}" title="${escapeHtml(sus.remumeDetail)}">${escapeHtml(sus.remumeBadge)}</span>`
+      : "";
+  if (showDetail && (sus.inSus || sus.inFarmaciaPopular || sus.inRemume)) {
+    const parts = [sus.detail];
+    if (sus.inFarmaciaPopular && sus.farmaciaPopularDetail && sus.farmaciaPopularDetail !== sus.detail) {
+      parts.push(sus.farmaciaPopularDetail);
+    }
+    if (sus.inRemume && sus.remumeDetail && !parts.includes(sus.remumeDetail)) {
+      parts.push(sus.remumeDetail);
+    }
+    return `${badge}${fpBadge}${remumeBadge}<div class="sus-detail">${escapeHtml(parts.join(" "))}</div>`;
+  }
+  return `${badge}${fpBadge}${remumeBadge}`;
+}
+
+function renderKpiStrip(activeMeds, summary, optimalPlan) {
   const coveredCount = activeMeds.filter((m) => summary.bestPerMed[m.key] != null).length;
   const [bestSingleName, bestSingleInfo] = bestSingleStore(summary.storeTotals);
   const savingsWorst = summary.savingsVsWorst;
   const savingsSingle = summary.savingsVsBestSingle;
   const worstTotal = savingsWorst != null ? summary.optimalTotal + savingsWorst : null;
 
-  const singleValue = bestSingleName ? formatBrl(bestSingleInfo.total) : "Nenhuma";
+  const singleValue = bestSingleName ? formatBrl(bestSingleInfo.total) : "—";
   const singleHint = bestSingleName
     ? escapeHtml(bestSingleName)
-    : "Nenhuma farmácia tem todos os itens";
+    : "Nenhuma farmácia cobriu todos os itens";
 
   let savingsValue = formatBrl(0);
+  let savingsBadge = "";
   let savingsHint = "Sem diferença entre loja única e combinada";
   if (savingsWorst != null && savingsWorst > 0 && worstTotal && worstTotal > 0) {
-    const pct = ((savingsWorst / worstTotal) * 100).toFixed(1).replace(".", ",");
+    const pct = ((savingsWorst / worstTotal) * 100).toFixed(0);
     savingsValue = formatBrl(savingsWorst);
-    savingsHint = `${pct}% abaixo da loja mais cara`;
-    if (savingsSingle != null && savingsSingle > 0) {
-      savingsHint += ` (${formatBrl(savingsSingle)} vs. melhor única)`;
-    }
+    savingsBadge = `<span class="kpi-delta">-${pct}%</span>`;
+    savingsHint =
+      savingsSingle != null && savingsSingle > 0
+        ? `vs. mais cara (${formatBrl(savingsSingle)} vs. melhor única)`
+        : "abaixo da opção mais cara";
   } else if (savingsSingle != null && savingsSingle > 0) {
     savingsValue = formatBrl(savingsSingle);
-    savingsHint = "Economia dividindo entre farmácias";
+    savingsHint = "economizado dividindo entre redes";
   }
 
   const storesInPlan = Object.entries(optimalPlan);
   const splitValue =
     storesInPlan.length > 0
-      ? `${storesInPlan.length} ${storesInPlan.length === 1 ? "farmácia" : "farmácias"}`
+      ? `${storesInPlan.length} ${storesInPlan.length === 1 ? "rede" : "redes"}`
       : "—";
   const splitHint =
     storesInPlan.length > 0
-      ? storesInPlan.map(([store, items]) => `${escapeHtml(store)} (${items.length})`).join(" • ")
-      : "Nenhum item disponível encontrado";
+      ? storesInPlan.map(([store, items]) => `${escapeHtml(store)} (${items.length})`).join(" · ")
+      : "Nenhum item encontrado";
 
   return `
-  <section class="kpi-grid" aria-label="Resumo da cotação">
-    <article class="kpi-card kpi-card--accent">
-      <span class="kpi-label">Melhor Compra Combinada</span>
-      <strong class="kpi-value">${formatBrl(summary.optimalTotal)}</strong>
-      <span class="kpi-hint">${coveredCount} de ${activeMeds.length} medicamentos cotados</span>
+  <section class="kpi-strip" aria-label="Resumo da cotação">
+    <article class="kpi-cell kpi-cell--primary">
+      <div class="kpi-head">
+        <span class="kpi-dot" aria-hidden="true"></span>
+        <span class="kpi-label">${coveredCount === activeMeds.length ? "Melhor Compra Combinada" : "Subtotal dos Itens Encontrados"}</span>
+      </div>
+      <strong class="kpi-value">${coveredCount > 0 ? formatBrl(summary.optimalTotal) : "—"}</strong>
+      <span class="kpi-hint">${coveredCount} de ${activeMeds.length} itens cotados</span>
     </article>
-    <article class="kpi-card">
+    <article class="kpi-cell">
       <span class="kpi-label">Melhor Farmácia Única</span>
       <strong class="kpi-value">${singleValue}</strong>
       <span class="kpi-hint">${singleHint}</span>
     </article>
-    <article class="kpi-card">
+    <article class="kpi-cell">
       <span class="kpi-label">Economia Máxima</span>
-      <strong class="kpi-value">${savingsValue}</strong>
+      <div class="kpi-value-row">
+        <strong class="kpi-value">${savingsValue}</strong>
+        ${savingsBadge}
+      </div>
       <span class="kpi-hint">${escapeHtml(savingsHint)}</span>
     </article>
-    <article class="kpi-card">
-      <span class="kpi-label">Divisão Recomendada</span>
+    <article class="kpi-cell">
+      <span class="kpi-label">Roteiro Otimizado</span>
       <strong class="kpi-value">${splitValue}</strong>
       <span class="kpi-hint">${splitHint}</span>
     </article>
@@ -144,7 +200,7 @@ function renderKpiCards(activeMeds, summary, optimalPlan) {
 
 function renderMatrixCell(quote, best, qty) {
   if (!quote) {
-    return '<td class="cell cell--empty"><span class="badge badge--muted">Indisponível</span></td>';
+    return '<td class="cell cell--empty"><span class="empty-dash" aria-hidden="true">—</span><span class="empty-label">Não encontrado na consulta</span></td>';
   }
   const winner = isCheapest(quote, best);
   const subtotal = quote.price * qty;
@@ -152,15 +208,16 @@ function renderMatrixCell(quote, best, qty) {
 
   let deltaHtml = "";
   if (winner) {
-    deltaHtml = '<span class="badge badge--win">Menor preço</span>';
+    deltaHtml = '<span class="tag tag--win">Menor preço</span>';
   } else if (best && best.price > 0) {
     const diff = (quote.price - best.price) * qty;
-    const pct = (((quote.price - best.price) / best.price) * 100).toFixed(1).replace(".", ",");
-    deltaHtml = `<span class="delta">+${formatBrl(diff)} (+${pct}%)</span>`;
+    const pct = (((quote.price - best.price) / best.price) * 100).toFixed(0);
+    deltaHtml = `<span class="delta">+${formatBrl(diff)} (${pct}%)</span>`;
   }
 
   const qtyNote = qty > 1 ? `<div class="unit-note">${qty}x de ${formatBrl(quote.price)}</div>` : "";
   const safeName = escapeHtml(quote.productName);
+  const sourceText = formatQuoteSource(quote);
   const href = safeUrl(quote.url);
 
   return `
@@ -170,15 +227,40 @@ function renderMatrixCell(quote, best, qty) {
       ${deltaHtml}
     </div>
     ${qtyNote}
+    ${quote.availabilityVerified === false ? '<span class="tag tag--warn">Estoque regional não confirmado</span>' : ""}
     <div class="prod-name" title="${safeName}">${safeName}</div>
-    <a class="offer-link" href="${href}" target="_blank" rel="noopener noreferrer">Ver oferta ↗</a>
+    ${sourceText ? `<div class="source-note" title="Origem da coleta">${escapeHtml(sourceText)}</div>` : ""}
+    <a class="offer-link" href="${href}" target="_blank" rel="noopener noreferrer">Abrir oferta ↗</a>
   </td>`;
 }
 
-function renderMatrixTable(activeMeds, quotesByStore, summary) {
+function isLiquidSpec(spec) {
+  return Boolean(
+    spec?.expectedVolumeMl != null ||
+      spec?.packUnit === "ml" ||
+      spec?.packUnit === "frasco" ||
+      /\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml\b|\bfrascos?\b/i.test(`${spec?.dosageMg || ""} ${spec?.label || ""}`)
+  );
+}
+
+function formatPackQty(spec, qty) {
+  if (isLiquidSpec(spec)) {
+    return `${qty} ${qty === 1 ? "fr" : "frs"}`;
+  }
+  return `${qty} ${qty === 1 ? "cx" : "cxs"}`;
+}
+
+function renderMatrixTable(activeMeds, quotesByStore, summary, storeDistances = {}, cep = "") {
   const storeNames = Object.keys(quotesByStore || {});
   const [bestSingleName] = bestSingleStore(summary.storeTotals);
-  const headerCols = storeNames.map((s) => `<th scope="col">${escapeHtml(s)}</th>`).join("");
+  const headerCols = storeNames
+    .map((s) => {
+      const dist = storeDistances?.[s];
+      const channel = inferStoreChannelLabel(quotesByStore[s]);
+      const subParts = [channel, dist ? `~${dist}` : ""].filter(Boolean).join(" · ");
+      return `<th scope="col">${escapeHtml(s)}${subParts ? `<span class="th-dist">${escapeHtml(subParts)}</span>` : ""}</th>`;
+    })
+    .join("");
 
   const bodyRows = activeMeds
     .map((spec) => {
@@ -190,16 +272,19 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
 
       const bestCol = best
         ? `<td class="cell cell--best-summary"><strong class="best-summary-price">${formatBrl(best.price * qty)}</strong><span class="best-summary-store">${escapeHtml(best.store)}</span></td>`
-        : '<td class="cell cell--empty"><span class="badge badge--muted">—</span></td>';
+        : '<td class="cell cell--empty"><span class="empty-dash">—</span></td>';
 
-      const boxWord = qty === 1 ? "caixa" : "caixas";
+      const packQtyLabel = formatPackQty(spec, qty);
+      const sus = resolveSus(spec, cep);
+      const inFp = sus.inFarmaciaPopular ? "1" : "0";
+      const inRemume = sus.inRemume ? "1" : "0";
       return `
-      <tr data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec)}">
+      <tr data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec, cep)}" data-fp="${inFp}" data-remume="${inRemume}">
         <th scope="row" class="sticky-col med-col">
           <div class="med-title">${escapeHtml(spec.label)}</div>
           <div class="med-pills">
-            <span class="qty-pill">${qty} ${boxWord}</span>
-            ${renderSusBadge(spec)}
+            <span class="qty-pill">${packQtyLabel}</span>
+            ${renderSusBadge(spec, false, cep)}
           </div>
         </th>
         ${storeCells}
@@ -216,32 +301,34 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
       let badge;
       if (info.complete) {
         badge = isBestSingle
-          ? '<span class="badge badge--win">Melhor loja única</span>'
-          : '<span class="badge badge--ok">Cesta completa</span>';
+          ? '<span class="tag tag--win">Melhor loja única</span>'
+          : '<span class="tag tag--ok">Cesta completa</span>';
       } else {
         const missingCount = info.missing.length;
-        badge = `<span class="badge badge--warn" title="${escapeHtml(info.missing.join(", "))}">Faltam ${missingCount} ${missingCount === 1 ? "item" : "itens"}</span>`;
+        badge = `<span class="tag tag--warn" title="${escapeHtml(info.missing.join(", "))}">Faltam ${missingCount} ${missingCount === 1 ? "item" : "itens"}</span>`;
       }
       return `<td class="${footClass}"><div class="foot-total">${formatBrl(info.total)}</div>${badge}</td>`;
     })
     .join("");
 
   return `
-  <section class="panel">
-    <div class="panel-header">
+  <section id="sec-tabela" class="section-block">
+    <div class="section-head">
       <div>
-        <h2>Tabela Comparativa Remédio a Remédio</h2>
-        <p class="panel-subtitle">Valores exibem o subtotal pela quantidade informada. Células em verde indicam o menor preço de cada item.</p>
+        <h2>Comparativo por Farmácia</h2>
+        <p class="section-sub">Subtotais pela quantidade informada. Valores em verde indicam o menor preço de cada item.</p>
       </div>
       <div class="toolbar no-print">
-        <input id="med-filter" class="filter-input" type="search" placeholder="Filtrar medicamento..." aria-label="Filtrar medicamento">
+        <input id="med-filter" class="filter-input" type="search" placeholder="Buscar medicamento..." aria-label="Filtrar medicamento">
         <select id="sus-filter" class="filter-select" aria-label="Filtrar por disponibilidade no SUS">
-          <option value="all">Todos os medicamentos</option>
+          <option value="all">Todos os itens</option>
+          <option value="fp">Farmácia Popular (Gratuito)</option>
+          <option value="remume">REMUME Municipal (UBS)</option>
           <option value="sus">Disponíveis no SUS / RENAME</option>
           <option value="alto_custo">Alto Custo (CEAF)</option>
-          <option value="none">Fora da RENAME / Alto Custo</option>
+          <option value="none">Fora da base SUS</option>
         </select>
-        <button id="print-btn" type="button" class="btn-secondary">Imprimir / PDF</button>
+        <button id="print-btn" type="button" class="btn-outline">Imprimir / PDF</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -250,7 +337,7 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
           <tr>
             <th scope="col" class="sticky-col">Medicamento</th>
             ${headerCols}
-            <th scope="col">Menor Preço</th>
+            <th scope="col" class="th-best">Melhor Preço</th>
           </tr>
         </thead>
         <tbody>${bodyRows}</tbody>
@@ -260,7 +347,7 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
             ${footerCells}
             <td class="foot-cell foot-cell--optimal">
               <div class="foot-total">${formatBrl(summary.optimalTotal)}</div>
-              <span class="badge badge--win">Compra combinada</span>
+              <span class="tag tag--win">Compra combinada</span>
             </td>
           </tr>
         </tfoot>
@@ -269,56 +356,143 @@ function renderMatrixTable(activeMeds, quotesByStore, summary) {
   </section>`;
 }
 
-function renderSusSection(activeMeds) {
+function renderOptimalPlanSection(optimalPlan, optimalTotal) {
+  const entries = Object.entries(optimalPlan);
+  if (entries.length === 0) return "";
+
+  const planCards = entries
+    .map(([storeName, items]) => {
+      const subtotal = items.reduce((acc, item) => acc + item.quote.price * item.qty, 0);
+      const rows = items
+        .map(
+          ({ spec, qty, quote }) => `
+        <li>
+          <div class="plan-item-info">
+            <strong>${escapeHtml(spec.label)}</strong> <span class="plan-qty">${qty}x</span>
+            <div class="plan-product">${escapeHtml(quote.productName)}</div>
+          </div>
+          <div class="plan-right">
+            <strong>${formatBrl(quote.price * qty)}</strong>
+            <a class="offer-link" href="${safeUrl(quote.url)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>
+          </div>
+        </li>`
+        )
+        .join("");
+
+      return `
+      <article class="surface-card plan-card">
+        <header class="plan-card-head">
+          <div>
+            <h3>${escapeHtml(storeName)}</h3>
+            <span class="plan-count">${items.length} ${items.length === 1 ? "item" : "itens"}</span>
+          </div>
+          <strong class="plan-subtotal">${formatBrl(subtotal)}</strong>
+        </header>
+        <ul class="plan-list">${rows}</ul>
+      </article>`;
+    })
+    .join("");
+
+  return `
+  <section id="sec-lista" class="section-block">
+    <div class="section-head">
+      <div>
+        <h2>Onde Comprar Cada Item (Menor Total)</h2>
+        <p class="section-sub">Roteiro agrupado por rede para fechar a receita por <strong>${formatBrl(optimalTotal)}</strong>.</p>
+      </div>
+    </div>
+    <div class="plan-grid">${planCards}</div>
+  </section>`;
+}
+
+function renderSusSection(activeMeds, cep = "") {
   if (activeMeds.length === 0) return "";
-  const enriched = activeMeds.map((m) => ({ med: m, sus: resolveSus(m) }));
+  const city = resolveRemumeMunicipality(cep);
+  const enriched = activeMeds.map((m) => ({ med: m, sus: resolveSus(m, cep) }));
+  const farmaciaPopular = enriched.filter((x) => x.sus.inFarmaciaPopular);
+  const remumeItems = enriched.filter((x) => x.sus.inRemume);
   const renameBasico = enriched.filter((x) => x.sus.inSus && !x.sus.inAltoCusto);
   const altoCusto = enriched.filter((x) => x.sus.inAltoCusto);
-  const foraRename = enriched.filter((x) => !x.sus.inSus);
+  const foraRename = enriched.filter((x) => !x.sus.inSus && !x.sus.inRemume);
 
-  const renderGroup = (list, badgeCls, emptyMsg) =>
+  const renderGroup = (list, badgeCls, emptyMsg, mode = "sus") =>
     list
-      .map(
-        ({ med, sus }) => `
+      .map(({ med, sus }) => {
+        const cls =
+          mode === "fp"
+            ? sus.farmaciaPopularStatus === "exact"
+              ? "tag--fp"
+              : "tag--fp-warn"
+            : mode === "remume"
+              ? sus.remumeStatus === "city"
+                ? "tag--remume"
+                : "tag--remume-soft"
+              : badgeCls;
+        const label =
+          mode === "fp"
+            ? sus.farmaciaPopularBadge
+            : mode === "remume"
+              ? sus.remumeBadge
+              : sus.component;
+        const text =
+          mode === "fp"
+            ? sus.farmaciaPopularDetail
+            : mode === "remume"
+              ? sus.remumeDetail
+              : sus.detail;
+        return `
       <li>
         <div class="sus-item-head">
           <strong>${escapeHtml(med.label)}</strong>
-          <span class="badge ${badgeCls}">${escapeHtml(sus.component)}</span>
+          <span class="tag ${cls}">${escapeHtml(label)}</span>
         </div>
-        <p>${escapeHtml(sus.detail)}</p>
-      </li>`
-      )
+        <p>${escapeHtml(text)}</p>
+      </li>`;
+      })
       .join("") || `<li class="sus-empty">${escapeHtml(emptyMsg)}</li>`;
 
+  const remumeHeading = city ? `REMUME · ${escapeHtml(city.label)}` : "REMUME Municipal (UBS)";
+  const remumeSubtitle = city
+    ? `Inclui checagem do <strong>Programa Farmácia Popular</strong>, <strong>RENAME 2024</strong> e <strong>REMUME de ${escapeHtml(city.label)}</strong>.`
+    : `Inclui checagem do <strong>Programa Farmácia Popular</strong>, <strong>RENAME 2024</strong> e sinalização <strong>REMUME Municipal</strong> por CEP.`;
+
   return `
-  <section class="panel" aria-label="Cobertura no SUS, RENAME e Alto Custo">
-    <div class="panel-header">
+  <section id="sec-sus" class="section-block" aria-label="Cobertura no SUS, Farmácia Popular, REMUME e Alto Custo">
+    <div class="section-head">
       <div>
-        <h2>Disponibilidade Automática: SUS, RENAME e Alto Custo (CEAF)</h2>
-        <p class="panel-subtitle">Classificação automática dos itens desta comparação na lista nacional RENAME 2024 e no Componente Especializado (Alto Custo).</p>
+        <h2>Disponibilidade Automática: SUS, RENAME e Alto Custo (CEAF) + REMUME</h2>
+        <p class="section-sub">${remumeSubtitle} <a class="offer-link" href="https://www.gov.br/saude/pt-br/composicao/sectics/rename" target="_blank" rel="noopener noreferrer">Consultar RENAME oficial ↗</a></p>
       </div>
     </div>
-    <div class="sus-grid sus-grid--three">
-      <article class="sus-box sus-box--available">
-        <h3>SUS • RENAME Básica (${renameBasico.length})</h3>
-        <ul class="sus-list">${renderGroup(renameBasico, "badge--sus-variant", "Nenhum medicamento na RENAME Básica nesta lista.")}</ul>
+    <div class="sus-grid sus-grid--five">
+      <article class="surface-card sus-col sus-col--fp">
+        <h3>Farmácia Popular (Gratuito) <span>${farmaciaPopular.length}</span></h3>
+        <ul class="sus-list">${renderGroup(farmaciaPopular, "tag--fp", "Nenhum item elegível à Farmácia Popular nesta receita.", "fp")}</ul>
       </article>
-      <article class="sus-box sus-box--high">
-        <h3>Alto Custo • CEAF / RENAME (${altoCusto.length})</h3>
-        <ul class="sus-list">${renderGroup(altoCusto, "badge--sus-high", "Nenhum medicamento no Alto Custo (CEAF) nesta lista.")}</ul>
+      <article class="surface-card sus-col sus-col--remume">
+        <h3>${remumeHeading} <span>${remumeItems.length}</span></h3>
+        <ul class="sus-list">${renderGroup(remumeItems, "tag--remume", "Nenhum item mapeado na REMUME municipal.", "remume")}</ul>
       </article>
-      <article class="sus-box sus-box--absent">
-        <h3>Fora da RENAME / Alto Custo (${foraRename.length})</h3>
-        <ul class="sus-list">${renderGroup(foraRename, "badge--sus-none", "Todos os itens constam na RENAME ou no CEAF.")}</ul>
+      <article class="surface-card sus-col sus-col--basic">
+        <h3>SUS · RENAME Básica <span>${renameBasico.length}</span></h3>
+        <ul class="sus-list">${renderGroup(renameBasico, "tag--sus-variant", "Nenhum item na RENAME Básica.")}</ul>
+      </article>
+      <article class="surface-card sus-col sus-col--high">
+        <h3>Alto Custo · CEAF <span>${altoCusto.length}</span></h3>
+        <ul class="sus-list">${renderGroup(altoCusto, "tag--sus-high", "Nenhum item no Alto Custo (CEAF).")}</ul>
+      </article>
+      <article class="surface-card sus-col sus-col--none">
+        <h3>Fora da base / não confirmado <span>${foraRename.length}</span></h3>
+        <ul class="sus-list">${renderGroup(foraRename, "tag--sus-none", "Todos constam na RENAME, CEAF ou REMUME.")}</ul>
       </article>
     </div>
-    <p class="sus-disclaimer">
-      <strong>Observação clínica e regional:</strong> para itens em que o SUS fornece outra apresentação/dosagem (ex.: Lítio 300mg em vez de CR 450mg, Ácido Valproico em vez de Divalcon ER, ou Pramipexol simples no CEAF em vez de LP 0,375mg), nunca altere dosagem ou liberação prolongada sem orientação médica. Consulte também a REMUME local do seu município.
+    <p class="editorial-note">
+      <strong>Farmácia Popular, RENAME &amp; REMUME:</strong> nos itens do Programa Farmácia Popular, a retirada gratuita ocorre em farmácias privadas credenciadas com documento, CPF e receita médica válida. A REMUME (Relação Municipal de Medicamentos Essenciais) varia por prefeitura e exige receita/cadastro na rede do SUS do seu município; sempre confirme disponibilidade na UBS antes de alterar qualquer apresentação.
     </p>
   </section>`;
 }
 
-function renderMedBreakdown(activeMeds, quotesByStore, summary) {
+function renderMedBreakdown(activeMeds, quotesByStore, summary, cep = "") {
   const storeNames = Object.keys(quotesByStore || {});
   const cards = activeMeds
     .map((spec) => {
@@ -340,23 +514,23 @@ function renderMedBreakdown(activeMeds, quotesByStore, summary) {
 
           let diffTag = "";
           if (winner) {
-            diffTag = '<span class="badge badge--win">Menor preço</span>';
+            diffTag = '<span class="tag tag--win">Menor preço</span>';
           } else if (best && best.price > 0) {
             const diff = (quote.price - best.price) * qty;
-            const pct = (((quote.price - best.price) / best.price) * 100)
-              .toFixed(1)
-              .replace(".", ",");
+            const pct = (((quote.price - best.price) / best.price) * 100).toFixed(0);
             diffTag = `<span class="rank-diff">+${formatBrl(diff)} (${pct}%)</span>`;
           }
 
+          const sourceText = formatQuoteSource(quote);
           return `
           <div class="rank-row">
             <div class="rank-meta">
               <div class="rank-store-line">
                 <strong>${escapeHtml(quote.store)}</strong>
-                <a href="${safeUrl(quote.url)}" target="_blank" rel="noopener noreferrer" class="offer-link">Ver oferta ↗</a>
+                <a href="${safeUrl(quote.url)}" target="_blank" rel="noopener noreferrer" class="offer-link">Abrir ↗</a>
               </div>
               <div class="rank-product" title="${escapeHtml(quote.productName)}">${escapeHtml(quote.productName)}</div>
+              ${sourceText ? `<div class="source-note">${escapeHtml(sourceText)}</div>` : ""}
             </div>
             <div class="rank-track" aria-hidden="true">
               <div class="${barClass}" style="width: ${widthPct}%"></div>
@@ -369,298 +543,495 @@ function renderMedBreakdown(activeMeds, quotesByStore, summary) {
         })
         .join("");
 
-      const missingRows = missingStores
-        .map(
-          (store) => `
-          <div class="rank-row rank-row--missing">
-            <div class="rank-meta"><strong>${escapeHtml(store)}</strong></div>
-            <div class="rank-track rank-track--empty"></div>
-            <div class="rank-price-col"><span class="badge badge--muted">Indisponível</span></div>
-          </div>`
-        )
-        .join("");
+      const missingFooter =
+        missingStores.length > 0
+          ? `<div class="med-missing-line">Não encontrado em: ${escapeHtml(missingStores.join(", "))}</div>`
+          : "";
 
-      const headerBadge = best
-        ? `<span class="badge badge--win">Melhor: ${formatBrl(best.price * qty)} (${escapeHtml(best.store)})</span>`
-        : '<span class="badge badge--muted">Sem oferta</span>';
+      const headerPrice = best
+        ? `<div class="med-best-tag"><span class="med-best-val">${formatBrl(best.price * qty)}</span><span class="med-best-store">${escapeHtml(best.store)}</span></div>`
+        : '<span class="tag tag--sus-none">Sem oferta</span>';
 
+      const sus = resolveSus(spec, cep);
+      const inFp = sus.inFarmaciaPopular ? "1" : "0";
+      const inRemume = sus.inRemume ? "1" : "0";
       return `
-      <article class="med-card" data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec)}">
+      <article class="surface-card med-card" data-med-row data-med-name="${escapeHtml(spec.label.toLowerCase())}" data-sus-status="${susFilterBucket(spec, cep)}" data-fp="${inFp}" data-remume="${inRemume}">
         <header class="med-card-header">
           <div>
             <h3>${escapeHtml(spec.label)}</h3>
             <div class="med-pills">
-              <span class="qty-pill">${qty} ${qty === 1 ? "caixa" : "caixas"}</span>
-              ${renderSusBadge(spec, true)}
+              <span class="qty-pill">${formatPackQty(spec, qty)}</span>
+              ${renderSusBadge(spec, true, cep)}
             </div>
           </div>
-          ${headerBadge}
+          ${headerPrice}
         </header>
-        <div class="rank-list">${foundRows}${missingRows}</div>
+        <div class="rank-list">${foundRows || '<div class="med-missing-line">Nenhuma oferta encontrada nas farmácias selecionadas.</div>'}</div>
+        ${missingFooter}
       </article>`;
     })
     .join("");
 
   return `
-  <section class="panel">
-    <div class="panel-header">
+  <section id="sec-detalhes" class="section-block">
+    <div class="section-head">
       <div>
-        <h2>Análise Visual por Medicamento</h2>
-        <p class="panel-subtitle">Farmácias ordenadas da opção mais barata para a mais cara em cada medicamento.</p>
+        <h2>Ranking por Medicamento</h2>
+        <p class="section-sub">Comparação ordenada do menor para o maior preço encontrado.</p>
       </div>
     </div>
     <div class="med-grid">${cards}</div>
   </section>`;
 }
 
-function renderOptimalPlanSection(optimalPlan, optimalTotal) {
-  const entries = Object.entries(optimalPlan);
-  if (entries.length === 0) return "";
-
-  const planCards = entries
-    .map(([storeName, items]) => {
-      const subtotal = items.reduce((acc, item) => acc + item.quote.price * item.qty, 0);
-      const rows = items
-        .map(
-          ({ spec, qty, quote }) => `
-        <li>
-          <div>
-            <strong>${escapeHtml(spec.label)}</strong>
-            <span class="plan-qty">(${qty}x)</span>
-            <div class="plan-product">${escapeHtml(quote.productName)}</div>
-          </div>
-          <div class="plan-right">
-            <strong>${formatBrl(quote.price * qty)}</strong>
-            <a class="offer-link" href="${safeUrl(quote.url)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>
-          </div>
-        </li>`
-        )
-        .join("");
-
-      return `
-      <article class="plan-card">
-        <header class="plan-card-header">
-          <h3>${escapeHtml(storeName)}</h3>
-          <strong>${formatBrl(subtotal)}</strong>
-        </header>
-        <ul class="plan-list">${rows}</ul>
-      </article>`;
-    })
-    .join("");
-
-  return `
-  <section class="panel">
-    <div class="panel-header">
-      <div>
-        <h2>Lista de Compra Recomendada (Menor Preço Combinado)</h2>
-        <p class="panel-subtitle">Itens agrupados por farmácia para atingir o menor total de ${formatBrl(optimalTotal)}.</p>
-      </div>
-    </div>
-    <div class="plan-grid">${planCards}</div>
-  </section>`;
-}
-
 export const REPORT_CSS = `
   :root {
-    --bg: #f4f6f9;
+    --bg: #f5f7f9;
     --surface: #ffffff;
-    --surface-alt: #f8fafc;
-    --text: #0f172a;
-    --muted: #475569;
-    --border: #e2e8f0;
-    --win-bg: #ecfdf5;
-    --win-border: #6ee7b7;
-    --win-text: #065f46;
-    --accent: #0f766e;
+    --surface-subtle: #f9fafb;
+    --ink: #0f172a;
+    --ink-soft: #475569;
+    --ink-muted: #64748b;
+    --hairline: rgba(15, 23, 42, 0.08);
+    --hairline-strong: rgba(15, 23, 42, 0.13);
+    --emerald: #0d9488;
+    --emerald-deep: #065f46;
+    --emerald-tint: #f0fdf9;
     --warn-bg: #fffbeb;
-    --warn-text: #92400e;
-    --bar-default: #cbd5e1;
-    --bar-win: #10b981;
-    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
+    --warn-ink: #92400e;
     --radius: 14px;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 8px 24px -14px rgba(15, 23, 42, 0.09);
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.45;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:
+      radial-gradient(ellipse 90% 340px at 50% 0%, rgba(13, 148, 136, 0.055), transparent 70%),
+      var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
-  .container { max-width: 1380px; margin: 0 auto; padding: 28px 20px 48px; }
-  .hero {
-    background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
-    color: #f8fafc;
-    border-radius: 18px;
-    padding: 26px 28px;
-    margin-bottom: 22px;
-    box-shadow: var(--shadow);
+  .container { max-width: 1320px; margin: 0 auto; padding: 28px 24px 64px; }
+
+  .report-header {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-end;
     gap: 16px;
+    padding-bottom: 20px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--hairline);
   }
-  .hero-eyebrow {
-    display: inline-block;
-    font-size: 0.78rem;
+  .report-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #5eead4;
+    color: var(--emerald);
     margin-bottom: 6px;
   }
-  .hero h1 { margin: 0; font-size: clamp(1.4rem, 2.5vw, 1.9rem); font-weight: 700; letter-spacing: -0.02em; }
-  .hero-meta { font-size: 0.9rem; color: #cbd5e1; display: flex; flex-wrap: wrap; gap: 10px 18px; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 22px; }
-  .kpi-card {
+  .report-header h1 {
+    margin: 0;
+    font-size: clamp(1.45rem, 2.5vw, 1.95rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+  .meta-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--hairline);
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-pill strong { color: var(--ink); font-weight: 600; }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--surface);
+    border: 1px solid var(--hairline);
     border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+    margin-bottom: 18px;
+  }
+  .kpi-cell {
     padding: 18px 20px;
-    box-shadow: var(--shadow);
+    border-right: 1px solid var(--hairline);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
-  .kpi-card--accent { border-color: var(--win-border); background: linear-gradient(180deg, #ffffff 0%, var(--win-bg) 100%); }
-  .kpi-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  .kpi-value { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .kpi-hint { font-size: 0.85rem; color: var(--muted); }
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; margin-bottom: 22px; box-shadow: var(--shadow); }
-  .panel-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
-  .panel-header h2 { margin: 0; font-size: 1.18rem; font-weight: 700; }
-  .panel-subtitle { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+  .kpi-cell:last-child { border-right: none; }
+  .kpi-cell--primary {
+    background: linear-gradient(180deg, #ffffff 0%, var(--emerald-tint) 100%);
+    box-shadow: inset 0 2.5px 0 0 var(--emerald);
+  }
+  .kpi-head { display: flex; align-items: center; gap: 6px; }
+  .kpi-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #10b981;
+    flex-shrink: 0;
+  }
+  .kpi-label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
+  .kpi-value-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .kpi-value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .kpi-cell--primary .kpi-value { color: var(--emerald-deep); }
+  .kpi-delta {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--emerald-deep);
+    background: #d1fae5;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+  .kpi-hint { font-size: 12px; color: var(--ink-soft); }
+
+  .notice-banner {
+    margin: 0 0 18px;
+    padding: 10px 14px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+  .notice-banner--warn {
+    background: var(--warn-bg);
+    border-color: #fde68a;
+    color: var(--warn-ink);
+  }
+
+  .section-block { margin-top: 28px; }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .section-head h2 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .section-sub { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
+
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .filter-input, .filter-select {
-    padding: 8px 12px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    font-size: 0.88rem;
-    background: var(--surface-alt);
-    color: var(--text);
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline-strong);
+    font-size: 12.5px;
+    background: var(--surface);
+    color: var(--ink);
   }
   .filter-input { min-width: 210px; }
-  .filter-input:focus, .filter-select:focus { outline: 2px solid var(--accent); border-color: transparent; }
-  .btn-secondary {
-    padding: 8px 14px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
+  .filter-input:focus, .filter-select:focus { outline: 2px solid rgba(13, 148, 136, 0.35); border-color: var(--emerald); }
+  .btn-outline {
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline-strong);
     background: var(--surface);
-    color: var(--text);
+    color: var(--ink);
     font-weight: 600;
-    font-size: 0.86rem;
+    font-size: 12.5px;
     cursor: pointer;
   }
-  .btn-secondary:hover { background: var(--surface-alt); }
-  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
-  table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 0.9rem; }
-  thead th { background: var(--surface-alt); color: var(--text); text-align: left; font-weight: 700; padding: 13px 14px; border-bottom: 2px solid var(--border); white-space: nowrap; }
-  tbody tr { border-bottom: 1px solid var(--border); }
+  .btn-outline:hover { background: #f1f5f9; }
+
+  .surface-card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .surface-card:hover {
+    border-color: var(--hairline-strong);
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+  }
+  table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 13px; }
+  thead th {
+    background: var(--surface-subtle);
+    color: var(--ink-soft);
+    text-align: left;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--hairline-strong);
+    white-space: nowrap;
+  }
+  .th-dist {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--emerald);
+    margin-top: 2px;
+  }
+  .th-best { color: var(--emerald-deep); }
+  tbody tr { border-bottom: 1px solid var(--hairline); transition: background 0.12s ease; }
+  tbody tr:hover { background: #fafbfd; }
   tbody tr:last-child { border-bottom: none; }
-  .sticky-col { position: sticky; left: 0; z-index: 2; background: var(--surface); border-right: 1px solid var(--border); }
-  thead .sticky-col, tfoot .sticky-col { background: var(--surface-alt); z-index: 3; }
-  .med-col { min-width: 230px; padding: 14px; text-align: left; vertical-align: top; }
-  .med-title { font-weight: 700; margin-bottom: 6px; }
-  .med-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .qty-pill { display: inline-block; font-size: 0.75rem; font-weight: 600; color: var(--muted); background: #f1f5f9; padding: 2px 8px; border-radius: 999px; }
-  .cell { padding: 13px 14px; vertical-align: top; min-width: 175px; border-right: 1px solid #f1f5f9; }
+  .sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--surface);
+    border-right: 1px solid var(--hairline);
+    box-shadow: 4px 0 12px -8px rgba(15, 23, 42, 0.14);
+  }
+  thead .sticky-col, tfoot .sticky-col { background: var(--surface-subtle); z-index: 3; }
+  .med-col { min-width: 225px; padding: 14px; text-align: left; vertical-align: top; }
+  .med-title { font-weight: 600; color: var(--ink); margin-bottom: 6px; letter-spacing: -0.01em; }
+  .med-pills { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .qty-pill {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    background: #f1f5f9;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+
+  .cell { padding: 13px 14px; vertical-align: top; min-width: 165px; border-right: 1px solid rgba(15, 23, 42, 0.05); }
   .cell:last-child { border-right: none; }
-  .cell--winner { background: var(--win-bg); box-shadow: inset 0 3px 0 #10b981; }
-  .cell--best-summary { background: #f0fdfa; min-width: 145px; }
-  .cell--empty { text-align: center; vertical-align: middle; background: #fafafa; }
-  .cell-top { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-  .price { font-size: 1.06rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .unit-note { font-size: 0.77rem; color: var(--muted); margin-bottom: 4px; }
-  .delta { font-size: 0.76rem; font-weight: 600; color: #b45309; }
+  .cell--winner { background: var(--emerald-tint); }
+  .cell--best-summary { background: #f8fafc; min-width: 140px; }
+  .cell--empty { text-align: center; vertical-align: middle; color: var(--ink-muted); }
+  .empty-dash { display: block; font-size: 15px; color: #cbd5e1; line-height: 1; }
+  .empty-label { display: block; font-size: 11px; color: #94a3b8; margin-top: 3px; }
+  .cell-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
+  .price { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .cell--winner .price { color: var(--emerald-deep); }
+  .unit-note { font-size: 11px; color: var(--ink-muted); margin-bottom: 4px; }
+  .delta { font-size: 11px; font-weight: 600; color: #b45309; font-variant-numeric: tabular-nums; }
   .prod-name {
-    font-size: 0.79rem;
-    color: var(--muted);
+    font-size: 11.5px;
+    color: var(--ink-soft);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    margin-bottom: 6px;
-    min-height: 2.2em;
+    margin-bottom: 4px;
+    min-height: 2.3em;
   }
-  .offer-link { font-size: 0.78rem; font-weight: 600; color: var(--accent); text-decoration: none; }
+  .source-note {
+    font-size: 10.5px;
+    color: var(--ink-muted);
+    margin-bottom: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .offer-link { font-size: 11.5px; font-weight: 600; color: var(--emerald); text-decoration: none; }
   .offer-link:hover { text-decoration: underline; }
-  .best-summary-price { display: block; font-size: 1.05rem; color: var(--win-text); font-variant-numeric: tabular-nums; }
-  .best-summary-store { font-size: 0.8rem; font-weight: 600; color: var(--accent); }
-  tfoot tr { background: var(--surface-alt); border-top: 2px solid var(--border); }
-  tfoot th { padding: 14px; text-align: left; font-weight: 700; }
+  .best-summary-price { display: block; font-size: 15px; font-weight: 700; color: var(--emerald-deep); font-variant-numeric: tabular-nums; }
+  .best-summary-store { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+
+  tfoot tr { background: var(--surface-subtle); border-top: 1px solid var(--hairline-strong); }
+  tfoot th { padding: 14px; text-align: left; font-weight: 600; font-size: 12.5px; color: var(--ink-soft); }
   .foot-cell { padding: 14px; vertical-align: top; }
-  .foot-cell--winner, .foot-cell--optimal { background: var(--win-bg); }
-  .foot-total { font-size: 1.05rem; font-weight: 700; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
-  .badge { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; width: fit-content; }
-  .badge--win { background: #d1fae5; color: var(--win-text); }
-  .badge--ok { background: #e0f2fe; color: #0369a1; }
-  .badge--warn { background: var(--warn-bg); color: var(--warn-text); }
-  .badge--muted { background: #e2e8f0; color: #475569; }
-  .badge--sus-exact { background: #ccfbf1; color: #0f766e; }
-  .badge--sus-variant { background: #dbeafe; color: #1d4ed8; }
-  .badge--sus-high { background: #ede9fe; color: #6d28d9; }
-  .badge--sus-none { background: #f1f5f9; color: #475569; }
-  .sus-detail { flex-basis: 100%; font-size: 0.76rem; color: #1e40af; margin-top: 2px; }
-  .sus-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
-  .sus-grid--three { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-  .sus-box { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface-alt); }
-  .sus-box--available { border-color: #93c5fd; background: #f8fbff; }
-  .sus-box--high { border-color: #c4b5fd; background: #faf8ff; }
-  .sus-box h3 { margin: 0 0 12px; font-size: 0.98rem; }
-  .sus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .sus-list li { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
-  .sus-item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; font-size: 0.9rem; }
-  .sus-list p { margin: 0; font-size: 0.8rem; color: var(--muted); }
-  .sus-disclaimer { margin: 14px 0 0; font-size: 0.8rem; color: var(--muted); background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; border-radius: 6px; }
-  .med-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 16px; }
-  .med-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--surface-alt); }
-  .med-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-  .med-card-header h3 { margin: 0 0 4px; font-size: 1rem; }
-  .rank-list { display: flex; flex-direction: column; gap: 10px; }
-  .rank-row { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(90px, 1fr) auto; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
-  .rank-row--missing { opacity: 0.65; }
-  .rank-store-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.88rem; }
-  .rank-product { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
-  .rank-track { height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-  .rank-track--empty { background: transparent; }
-  .rank-bar { height: 100%; background: var(--bar-default); border-radius: 999px; }
-  .rank-bar--win { background: var(--bar-win); }
-  .rank-price-col { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .rank-price-col strong { display: block; font-size: 0.94rem; }
-  .rank-diff { font-size: 0.74rem; color: #b45309; font-weight: 600; }
+  .foot-cell--winner, .foot-cell--optimal { background: var(--emerald-tint); }
+  .foot-total { font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; width: fit-content; }
+  .tag--win { background: #d1fae5; color: var(--emerald-deep); }
+  .tag--ok { background: #e0f2fe; color: #0369a1; }
+  .tag--warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .tag--sus-exact { background: #ccfbf1; color: #0f766e; }
+  .tag--sus-variant { background: #dbeafe; color: #1d4ed8; }
+  .tag--sus-high { background: #ede9fe; color: #6d28d9; }
+  .tag--sus-none { background: #f1f5f9; color: #475569; }
+  .tag--fp { background: #dcfce7; color: #166534; }
+  .tag--fp-warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .tag--remume { background: #e0f2fe; color: #075985; border: 1px solid rgba(7, 89, 133, 0.14); }
+  .tag--remume-soft { background: #f0f9ff; color: #0369a1; border: 1px solid rgba(3, 105, 161, 0.14); }
+  .sus-detail { flex-basis: 100%; font-size: 11.5px; color: #1e40af; margin-top: 2px; }
+
   .plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
-  .plan-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--surface-alt); }
-  .plan-card-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
-  .plan-card-header h3 { margin: 0; font-size: 1rem; }
+  .plan-card { padding: 16px 18px; }
+  .plan-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .plan-card-head h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
+  .plan-count { font-size: 11.5px; color: var(--ink-muted); }
+  .plan-subtotal { font-size: 15.5px; font-weight: 700; color: var(--emerald-deep); font-variant-numeric: tabular-nums; }
   .plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .plan-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.88rem; }
-  .plan-qty { font-size: 0.8rem; color: var(--muted); }
-  .plan-product { font-size: 0.77rem; color: var(--muted); }
-  .plan-right { text-align: right; white-space: nowrap; display: flex; flex-direction: column; gap: 2px; }
+  .plan-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .plan-item-info { min-width: 0; }
+  .plan-qty { font-size: 11.5px; color: var(--ink-muted); font-weight: 600; }
+  .plan-product { font-size: 11.5px; color: var(--ink-soft); }
+  .plan-right { text-align: right; white-space: nowrap; display: flex; flex-direction: column; gap: 1px; font-variant-numeric: tabular-nums; }
+
+  .sus-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .sus-grid--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sus-grid--five { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+  .sus-col { padding: 16px; border-top: 3px solid transparent; }
+  .sus-col--fp { border-top-color: #16a34a; }
+  .sus-col--remume { border-top-color: #0284c7; }
+  .sus-col--basic { border-top-color: #3b82f6; }
+  .sus-col--high { border-top-color: #8b5cf6; }
+  .sus-col--none { border-top-color: #94a3b8; }
+  .sus-col h3 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .sus-col h3 span {
+    font-size: 11.5px;
+    background: #f1f5f9;
+    color: var(--ink-soft);
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
+  .sus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .sus-list li { background: var(--surface-subtle); border: 1px solid var(--hairline); border-radius: 8px; padding: 9px 11px; }
+  .sus-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px; font-size: 12.5px; }
+  .sus-list p { margin: 0; font-size: 11.5px; color: var(--ink-soft); }
+  .sus-empty { font-size: 12px; color: var(--ink-muted); }
+  .editorial-note {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+    border-left: 2px solid #cbd5e1;
+    padding: 4px 12px;
+  }
+
+  .med-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 14px; }
+  .med-card { padding: 16px 18px; }
+  .med-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .med-card-header h3 { margin: 0 0 5px; font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
+  .med-best-tag { text-align: right; white-space: nowrap; }
+  .med-best-val { display: block; font-size: 15px; font-weight: 700; color: var(--emerald-deep); font-variant-numeric: tabular-nums; }
+  .med-best-store { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); }
+  .rank-list { display: flex; flex-direction: column; gap: 8px; }
+  .rank-row {
+    display: grid;
+    grid-template-columns: minmax(145px, 1.3fr) minmax(70px, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+  }
+  .rank-store-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .rank-product { font-size: 11px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+  .rank-track { height: 5px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .rank-bar { height: 100%; background: #94a3b8; border-radius: 999px; }
+  .rank-bar--win { background: #10b981; }
+  .rank-price-col { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rank-price-col strong { display: block; font-size: 13px; }
+  .rank-diff { font-size: 11px; color: #b45309; font-weight: 600; }
+  .med-missing-line { margin-top: 10px; font-size: 11.5px; color: var(--ink-muted); }
+
   .is-hidden { display: none !important; }
-  @media (max-width: 720px) {
-    .container { padding: 14px 12px 32px; }
-    .panel { padding: 14px; }
+
+  @media (max-width: 920px) {
+    .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-cell { border-bottom: 1px solid var(--hairline); }
+    .sus-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 680px) {
+    .container { padding: 16px 14px 36px; }
+    .kpi-strip { grid-template-columns: 1fr; }
+    .kpi-cell { border-right: none; }
     .med-grid { grid-template-columns: 1fr; }
-    .rank-row { grid-template-columns: 1fr; gap: 6px; }
+    .rank-row { grid-template-columns: 1fr; gap: 5px; }
     .rank-price-col { text-align: left; }
   }
   @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    html { font-size: 11.5px; }
     body {
       background: #ffffff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .no-print { display: none !important; }
-    .panel, .kpi-card, .hero { box-shadow: none; }
+    .container { padding: 0; max-width: none; }
+    .kpi-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .table-wrap { overflow: visible; }
-    table { min-width: 0; font-size: 0.78rem; }
+    table { min-width: 0; width: 100%; table-layout: fixed; font-size: 7pt; }
+    thead th { white-space: normal; padding: 4px; overflow-wrap: anywhere; }
+    .cell, .med-col { min-width: 0; padding: 4px; overflow-wrap: anywhere; }
+    .sticky-col { position: static; }
+    .price, .best-summary-price, .foot-total { font-size: 8pt; }
+    .med-col { width: 15%; }
+    .tag { max-width: 100%; overflow-wrap: anywhere; font-size: 7pt; }
+    .foot-cell { padding: 4px; overflow-wrap: anywhere; }
+    .med-card, .plan-card, .kpi-cell, tbody tr { break-inside: avoid; }
+    .med-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sus-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    thead { display: table-header-group; }
+    tfoot { display: table-row-group; }
   }
 `;
 
-export function buildReportMainHtml(medications, quotesByStore, cep, generatedAt = new Date()) {
+export function buildReportMainHtml(
+  medications,
+  quotesByStore,
+  cep,
+  generatedAt = new Date(),
+  warnings = [],
+  options = {}
+) {
+  quotesByStore = Object.fromEntries(Object.entries(quotesByStore || {}).map(([store, quotes]) => [
+    store, Object.fromEntries(Object.entries(quotes || {}).filter(([, quote]) => isValidQuote(quote)))
+  ]));
   const summary = summarizeQuotes(medications, quotesByStore);
   const { activeMeds } = summary;
   const optimalPlan = groupOptimalPlan(activeMeds, summary.bestPerMed);
@@ -670,31 +1041,43 @@ export function buildReportMainHtml(medications, quotesByStore, cep, generatedAt
   const timestamp = `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()} às ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
   const formattedCep = formatCep(cep);
   const storeCount = Object.keys(quotesByStore || {}).length;
+  const radiusKm = Number(options?.radiusKm || 0);
+  const storeDistances = options?.storeDistances || {};
 
   return `
   <main class="container">
-    <header class="hero">
+    <header class="report-header">
       <div>
-        <span class="hero-eyebrow">FarmaEconomia — Comparação Regional de Farmácias</span>
-        <h1>Preços de Medicamentos — CEP ${escapeHtml(formattedCep)}</h1>
+        <span class="report-kicker">Comparativo Regional de Receita</span>
+        <h1>Orçamento — CEP ${escapeHtml(formattedCep)}</h1>
       </div>
-      <div class="hero-meta">
-        <span><strong>CEP:</strong> ${escapeHtml(formattedCep)}</span>
-        <span><strong>Farmácias:</strong> ${storeCount}</span>
-        <span><strong>Gerado em:</strong> ${escapeHtml(timestamp)}</span>
+      <div class="meta-pills">
+        <span class="meta-pill"><strong>CEP</strong> ${escapeHtml(formattedCep)}</span>
+        ${radiusKm > 0 ? `<span class="meta-pill"><strong>Raio</strong> até ${escapeHtml(String(radiusKm).replace(".", ","))} km</span>` : ""}
+        <span class="meta-pill"><strong>Redes</strong> ${storeCount}</span>
+        <span class="meta-pill"><strong>Atualizado</strong> ${escapeHtml(timestamp)}</span>
       </div>
     </header>
-    ${renderKpiCards(activeMeds, summary, optimalPlan)}
-    ${renderMatrixTable(activeMeds, quotesByStore, summary)}
-    ${renderSusSection(activeMeds)}
-    ${renderMedBreakdown(activeMeds, quotesByStore, summary)}
+    ${renderKpiStrip(activeMeds, summary, optimalPlan)}
+    ${warnings.length > 0 ? `<p class="notice-banner notice-banner--warn"><strong>Avisos da consulta:</strong> ${escapeHtml(warnings.join(" | "))}</p>` : ""}
+    <p class="notice-banner">Preços consultados no momento da busca, sem frete. <strong>Origem dos valores:</strong> redes <em>Sem PBM</em> usam a simulação pública de e-commerce/filial regional por CEP (indicada em cada oferta); redes com <em>Aba PBM</em> leem os preços da página aberta com seu login/CEP no Chrome.</p>
+    ${renderMatrixTable(activeMeds, quotesByStore, summary, storeDistances, cep)}
     ${renderOptimalPlanSection(optimalPlan, summary.optimalTotal)}
+    ${renderSusSection(activeMeds, cep)}
+    ${renderMedBreakdown(activeMeds, quotesByStore, summary, cep)}
   </main>`;
 }
 
-export function buildComparisonHtml(medications, quotesByStore, cep, generatedAt = new Date()) {
+export function buildComparisonHtml(
+  medications,
+  quotesByStore,
+  cep,
+  generatedAt = new Date(),
+  warnings = [],
+  options = {}
+) {
   const formattedCep = formatCep(cep);
-  const mainHtml = buildReportMainHtml(medications, quotesByStore, cep, generatedAt);
+  const mainHtml = buildReportMainHtml(medications, quotesByStore, cep, generatedAt, warnings, options);
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -717,9 +1100,13 @@ export function buildComparisonHtml(medications, quotesByStore, cep, generatedAt
         document.querySelectorAll("[data-med-row]").forEach(function (el) {
           var name = el.getAttribute("data-med-name") || "";
           var susStatus = el.getAttribute("data-sus-status") || "none";
+          var inFp = el.getAttribute("data-fp") === "1";
+          var inRemume = el.getAttribute("data-remume") === "1";
           var matchesTerm = term === "" || name.indexOf(term) !== -1;
           var matchesSus =
             susMode === "all" ||
+            (susMode === "fp" && inFp) ||
+            (susMode === "remume" && inRemume) ||
             (susMode === "sus" && (susStatus === "basico" || susStatus === "alto_custo")) ||
             (susMode === "alto_custo" && susStatus === "alto_custo") ||
             (susMode === "none" && susStatus === "none");

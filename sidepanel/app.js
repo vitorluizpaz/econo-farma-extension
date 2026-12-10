@@ -4,29 +4,93 @@ import {
   ALL_STORES,
   DEFAULT_CEP,
   createCustomMedication,
-  createDefaultMedications,
+  createStarterMedications,
   enrichMedicationSus,
 } from "../src/core/catalog.js";
+import {
+  deleteAccount,
+  getAuthMode,
+  getAuthState,
+  loadAccountData,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
+  requestPasswordReset,
+  saveAccountData,
+} from "../src/core/auth.js";
 import {
   extractProductsFromSnapshot,
   hasQueryMatch,
 } from "../src/core/dom_extractor.js";
 import {
+  checkComparisonEligibility,
+  consumeFreeTrial,
+  consumeLifetimeComparison,
+  getEntitlementState,
+  redeemActivationCode,
+  startMercadoPagoCheckout,
+} from "../src/core/freemium.js";
+import {
   formatCep,
+  hasExplicitDosageMatch,
   matchesBrowserProduct,
   normalizeCep,
 } from "../src/core/matching.js";
 import { getStoresForCep } from "../src/core/regions.js";
+import { DEFAULT_RADIUS_KM, filterStoresByRadius, normalizeRadiusKm } from "../src/core/radius.js";
 import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
 import { parsePrescriptionText } from "../src/core/prescription_parser.js";
 import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const els = {
+  authView: document.getElementById("auth-view"),
+  authModeNote: document.getElementById("auth-mode-note"),
+  authTabLogin: document.getElementById("auth-tab-login"),
+  authTabSignup: document.getElementById("auth-tab-signup"),
+  authStatusBox: document.getElementById("auth-status-box"),
+  authLoginForm: document.getElementById("auth-login-form"),
+  authLoginEmail: document.getElementById("auth-login-email"),
+  authLoginPassword: document.getElementById("auth-login-password"),
+  authLoginSubmit: document.getElementById("auth-login-submit"),
+  authForgotBtn: document.getElementById("auth-forgot-btn"),
+  authSignupForm: document.getElementById("auth-signup-form"),
+  authSignupName: document.getElementById("auth-signup-name"),
+  authSignupEmail: document.getElementById("auth-signup-email"),
+  authSignupPassword: document.getElementById("auth-signup-password"),
+  authSignupConfirm: document.getElementById("auth-signup-confirm"),
+  authSignupSubmit: document.getElementById("auth-signup-submit"),
+  authPrivacyNote: document.getElementById("auth-privacy-note"),
+  appView: document.getElementById("app-view"),
+  accountAvatar: document.getElementById("account-avatar"),
+  accountName: document.getElementById("account-name"),
+  accountEmail: document.getElementById("account-email"),
+  toggleAccountBtn: document.getElementById("toggle-account-btn"),
+  logoutBtn: document.getElementById("logout-btn"),
+  accountPanel: document.getElementById("account-panel"),
+  closeAccountBtn: document.getElementById("close-account-btn"),
+  accountCreatedAt: document.getElementById("account-created-at"),
+  deleteAccountForm: document.getElementById("delete-account-form"),
+  deleteAccountPassword: document.getElementById("delete-account-password"),
+  accountStatusBox: document.getElementById("account-status-box"),
+  deleteAccountBtn: document.getElementById("delete-account-btn"),
+  planBanner: document.getElementById("plan-banner"),
+  planBannerText: document.getElementById("plan-banner-text"),
+  planUpgradeLink: document.getElementById("plan-upgrade-link"),
+  paywallCard: document.getElementById("paywall-card"),
+  paywallCheckoutBtn: document.getElementById("paywall-checkout-btn"),
+  paywallRefreshBtn: document.getElementById("paywall-refresh-btn"),
+  paywallToggleCodeBtn: document.getElementById("paywall-toggle-code-btn"),
+  activationCodeForm: document.getElementById("activation-code-form"),
+  activationCodeInput: document.getElementById("activation-code-input"),
+  activationCodeSubmit: document.getElementById("activation-code-submit"),
+  paywallStatusBox: document.getElementById("paywall-status-box"),
   cepInput: document.getElementById("cep-input"),
+  radiusSelect: document.getElementById("radius-select"),
   regionPill: document.getElementById("region-pill"),
   showAllStoresCb: document.getElementById("show-all-stores-cb"),
   storesList: document.getElementById("stores-list"),
+  radiusNote: document.getElementById("radius-note"),
   pbmActions: document.getElementById("pbm-actions"),
   medCount: document.getElementById("med-count"),
   toggleRxBtn: document.getElementById("toggle-rx-btn"),
@@ -56,18 +120,39 @@ const els = {
   resultsCard: document.getElementById("results-card"),
   openReportBtn: document.getElementById("open-report-btn"),
   exportPdfBtn: document.getElementById("export-pdf-btn"),
+  couponFooter: document.getElementById("coupon-footer"),
+  discreetCouponBtn: document.getElementById("discreet-coupon-btn"),
+  discreetCouponForm: document.getElementById("discreet-coupon-form"),
+  discreetCouponInput: document.getElementById("discreet-coupon-input"),
+  discreetCouponSubmit: document.getElementById("discreet-coupon-submit"),
+  discreetCouponStatus: document.getElementById("discreet-coupon-status"),
 };
 
+function buildDefaultUserState() {
+  return {
+    cep: DEFAULT_CEP,
+    radiusKm: DEFAULT_RADIUS_KM,
+    showAllStores: false,
+    medications: createStarterMedications(),
+    enabledStores: Object.fromEntries(ALL_STORES.map((s) => [s.id, s.defaultEnabled])),
+  };
+}
+
+let currentAccount = null;
+let currentEntitlement = null;
+let pendingCheckoutCheck = false;
+let radiusLookupSeq = 0;
+let currentRadiusFilter = null;
 let state = {
-  cep: DEFAULT_CEP,
-  showAllStores: false,
-  medications: createDefaultMedications(),
-  enabledStores: Object.fromEntries(ALL_STORES.map((s) => [s.id, s.defaultEnabled])),
+  ...buildDefaultUserState(),
   lastResult: null,
 };
 let pendingRxItems = [];
 let isComparing = false;
 let rxKeySeq = 0;
+let rxImportSequence = 0;
+let visibleScraperTask = Promise.resolve();
+const comparisonDisabledControls = new Map();
 const activeScraperTabIds = new Set();
 
 function cleanupScraperTabs() {
@@ -79,37 +164,298 @@ function cleanupScraperTabs() {
 
 window.addEventListener("pagehide", cleanupScraperTabs);
 
-function setStatus(message, isError = false) {
+function setBoxStatus(box, message, isError = false) {
   if (!message) {
-    els.statusBox.classList.add("is-hidden");
+    box.classList.add("is-hidden");
     return;
   }
-  els.statusBox.textContent = message;
-  els.statusBox.classList.toggle("is-error", isError);
-  els.statusBox.classList.remove("is-hidden");
+  box.textContent = message;
+  box.classList.toggle("is-error", isError);
+  box.classList.remove("is-hidden");
 }
 
-function saveState() {
-  return chrome.storage.local
-    .set({
-      cep: state.cep,
-      showAllStores: state.showAllStores,
-      medications: state.medications,
-      enabledStores: state.enabledStores,
-    })
-    .catch(() => {});
+function setStatus(message, isError = false) {
+  setBoxStatus(els.statusBox, message, isError);
+}
+
+function setAuthStatus(message, isError = false) {
+  setBoxStatus(els.authStatusBox, message, isError);
+}
+
+function setAccountStatus(message, isError = false) {
+  setBoxStatus(els.accountStatusBox, message, isError);
+}
+
+function setPaywallStatus(message, isError = false) {
+  setBoxStatus(els.paywallStatusBox, message, isError);
+}
+
+function setDiscreetCouponStatus(message, isError = false) {
+  setBoxStatus(els.discreetCouponStatus, message, isError);
+}
+
+function renderPlanUI(entitlement, forceShowPaywall = false) {
+  currentEntitlement = entitlement;
+  if (!entitlement) {
+    els.paywallCard.classList.add("is-hidden");
+    els.couponFooter.classList.add("is-hidden");
+    return;
+  }
+
+  if (entitlement.isLifetime) {
+    if (entitlement.monthlyLimitReached) {
+      els.planBanner.className = "plan-banner plan-banner--locked";
+      els.planBannerText.textContent = `Limite mensal atingido (${entitlement.monthlyComparisonsUsed}/${entitlement.lifetimeMonthlyLimit})`;
+      els.compareBtn.textContent = "Limite mensal atingido";
+    } else {
+      els.planBanner.className = "plan-banner plan-banner--pro";
+      els.planBannerText.textContent = `Acesso Vitalício ✓ • ${entitlement.monthlyComparisonsUsed}/${entitlement.lifetimeMonthlyLimit} no mês`;
+      els.compareBtn.textContent = "Comparar Preços Agora";
+    }
+    els.planUpgradeLink.classList.add("is-hidden");
+    els.paywallCard.classList.add("is-hidden");
+    els.couponFooter.classList.add("is-hidden");
+    return;
+  }
+
+  els.couponFooter.classList.remove("is-hidden");
+
+  if (entitlement.trialUsed) {
+    els.planBanner.className = "plan-banner plan-banner--locked";
+    els.planBannerText.textContent = "Teste gratuito usado (1/1)";
+    els.planUpgradeLink.classList.remove("is-hidden");
+    els.planUpgradeLink.textContent = `Desbloquear ${entitlement.lifetimePriceLabel}`;
+    els.paywallCard.classList.remove("is-hidden");
+    els.compareBtn.textContent = `Desbloquear Vitalício — ${entitlement.lifetimePriceLabel}`;
+    return;
+  }
+
+  els.planBanner.className = "plan-banner";
+  els.planBannerText.textContent = `Plano Gratuito • 1 comparação grátis (até ${entitlement.maxFreeMedications} remédios)`;
+  els.planUpgradeLink.classList.remove("is-hidden");
+  els.planUpgradeLink.textContent = `Vitalício ${entitlement.lifetimePriceLabel}`;
+  els.paywallCard.classList.toggle("is-hidden", !forceShowPaywall);
+  els.compareBtn.textContent = "Comparar Preços Agora (1 grátis)";
+}
+
+function getInitials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "EF";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function setAuthTab(mode) {
+  const isSignup = mode === "signup";
+  els.authTabLogin.classList.toggle("is-active", !isSignup);
+  els.authTabSignup.classList.toggle("is-active", isSignup);
+  els.authTabLogin.setAttribute("aria-selected", String(!isSignup));
+  els.authTabSignup.setAttribute("aria-selected", String(isSignup));
+  els.authLoginForm.classList.toggle("is-hidden", isSignup);
+  els.authSignupForm.classList.toggle("is-hidden", !isSignup);
+  setAuthStatus("");
+}
+
+function showAuthGate(mode = "login") {
+  currentAccount = null;
+  currentEntitlement = null;
+  pendingCheckoutCheck = false;
+  radiusLookupSeq += 1;
+  currentRadiusFilter = null;
+  state = {
+    ...buildDefaultUserState(),
+    lastResult: null,
+  };
+  els.accountPanel.classList.add("is-hidden");
+  setPrescriptionDrawer(null);
+  els.deleteAccountForm.reset();
+  setAccountStatus("");
+  setStatus("");
+  renderResults(null);
+  els.authForgotBtn.classList.toggle("is-hidden", getAuthMode() !== "supabase");
+  els.authModeNote.textContent =
+    getAuthMode() === "supabase"
+      ? "Entre ou crie sua conta para sincronizar sua receita entre dispositivos."
+      : "Entre ou crie sua conta local neste navegador para salvar sua receita e preferências.";
+  els.appView.classList.add("is-hidden");
+  els.authView.classList.remove("is-hidden");
+  setAuthTab(mode);
+}
+
+async function loadAccountRadiusPref(accountId) {
+  if (!accountId) return 0;
+  try {
+    const stored = await chrome.storage.local.get(["accountLocalPrefs"]);
+    return normalizeRadiusKm(stored?.accountLocalPrefs?.[accountId]?.radiusKm ?? DEFAULT_RADIUS_KM);
+  } catch {
+    return DEFAULT_RADIUS_KM;
+  }
+}
+
+async function saveAccountRadiusPref(accountId, radiusKm) {
+  if (!accountId) return;
+  try {
+    const stored = await chrome.storage.local.get(["accountLocalPrefs"]);
+    const prev = stored?.accountLocalPrefs && typeof stored.accountLocalPrefs === "object"
+      ? stored.accountLocalPrefs
+      : {};
+    await chrome.storage.local.set({
+      accountLocalPrefs: {
+        ...prev,
+        [accountId]: { ...(prev[accountId] || {}), radiusKm: normalizeRadiusKm(radiusKm) },
+      },
+    });
+  } catch {
+    // Ignora falha não-crítica de preferência local
+  }
+}
+
+async function enterAuthenticatedApp(account) {
+  currentAccount = account;
+  const defaults = buildDefaultUserState();
+  const [userData, savedRadiusKm, entitlement] = await Promise.all([
+    loadAccountData(account.id, defaults),
+    loadAccountRadiusPref(account.id),
+    getEntitlementState(account.id),
+  ]);
+  currentRadiusFilter = null;
+  const effectiveRadiusKm = normalizeRadiusKm(
+    Number(userData.radiusKm || 0) > 0 ? userData.radiusKm : savedRadiusKm
+  );
+  state = {
+    cep: userData.cep || DEFAULT_CEP,
+    radiusKm: effectiveRadiusKm,
+    showAllStores: Boolean(userData.showAllStores),
+    medications: Array.isArray(userData.medications)
+      ? userData.medications.map(enrichMedicationSus)
+      : defaults.medications,
+    enabledStores: { ...defaults.enabledStores, ...(userData.enabledStores || {}) },
+    lastResult: null,
+  };
+
+  els.accountAvatar.textContent = getInitials(account.name);
+  els.accountName.textContent = account.name;
+  els.accountEmail.textContent = account.email;
+  const createdDate = account.createdAt ? new Date(account.createdAt) : null;
+  const syncLabel = getAuthMode() === "supabase" ? "sincronizada via Supabase" : "local neste navegador";
+  els.accountCreatedAt.textContent =
+    createdDate && !Number.isNaN(createdDate.getTime())
+      ? `Conta criada em ${createdDate.toLocaleDateString("pt-BR")} (${syncLabel}).`
+      : `Conta ativa (${syncLabel}).`;
+
+  els.cepInput.value = formatCep(state.cep);
+  els.radiusSelect.value = String(normalizeRadiusKm(state.radiusKm));
+  els.showAllStoresCb.checked = state.showAllStores;
+  els.radiusSelect.disabled = state.showAllStores;
+  els.activationCodeForm.classList.add("is-hidden");
+  els.activationCodeForm.reset();
+  els.paywallToggleCodeBtn.classList.remove("is-active");
+  els.paywallToggleCodeBtn.setAttribute("aria-expanded", "false");
+  setPaywallStatus("");
+  els.discreetCouponForm.classList.add("is-hidden");
+  els.discreetCouponForm.reset();
+  els.discreetCouponBtn.classList.remove("is-active");
+  els.discreetCouponBtn.setAttribute("aria-expanded", "false");
+  setDiscreetCouponStatus("");
+  renderPlanUI(entitlement);
+  refreshRadiusAndRenderStores();
+  renderMedications();
+  renderResults(null);
+  els.accountPanel.classList.add("is-hidden");
+  els.deleteAccountForm.reset();
+  setAccountStatus("");
+  setStatus("");
+  setAuthStatus("");
+  els.authLoginForm.reset();
+  els.authSignupForm.reset();
+  els.authView.classList.add("is-hidden");
+  els.appView.classList.remove("is-hidden");
+}
+
+function saveState(invalidateResult = true) {
+  if (invalidateResult) {
+    state.lastResult = null;
+    renderResults(null);
+  }
+  if (!currentAccount?.id) return Promise.resolve();
+  return saveAccountData(currentAccount.id, {
+    cep: state.cep,
+    radiusKm: state.radiusKm,
+    showAllStores: state.showAllStores,
+    medications: state.medications,
+    enabledStores: state.enabledStores,
+  }).catch((err) => setStatus(`Erro ao salvar preferências: ${err.message}`, true));
 }
 
 function saveLastResult(result) {
-  return chrome.storage.local.set({ lastResult: result }).catch(() => {});
+  return chrome.storage.local.set({ lastResult: result });
 }
 
-function renderStores() {
-  const { region, stores } = getStoresForCep(ALL_STORES, state.cep, state.showAllStores);
-  els.regionPill.textContent = `Região detectada: ${region.label} (${stores.length} farmácias disponíveis)`;
+function setComparisonBusy(busy) {
+  if (busy) {
+    for (const control of document.querySelectorAll("input, button, textarea, select")) {
+      if ([els.compareBtn, els.openReportBtn, els.exportPdfBtn].includes(control)) continue;
+      comparisonDisabledControls.set(control, control.disabled);
+      control.disabled = true;
+    }
+  } else {
+    for (const [control, disabled] of comparisonDisabledControls) control.disabled = disabled;
+    comparisonDisabledControls.clear();
+  }
+  els.compareBtn.disabled = busy;
+}
+
+function getEffectiveRadiusKm() {
+  return state.showAllStores ? 0 : normalizeRadiusKm(state.radiusKm);
+}
+
+function getActiveRadiusKey() {
+  const digits = String(state.cep || "").replace(/\D/g, "");
+  return `${digits}:${getEffectiveRadiusKm()}`;
+}
+
+function renderStores(radiusState = null) {
+  const { region, stores: regionalStores } = getStoresForCep(ALL_STORES, state.cep, state.showAllStores);
+  const cleanRadius = getEffectiveRadiusKm();
+  const activeFilter =
+    cleanRadius > 0 && radiusState && radiusState.key === getActiveRadiusKey() ? radiusState : null;
+  const stores = activeFilter ? activeFilter.stores : regionalStores;
+  const distancesByStoreId = activeFilter ? activeFilter.distancesByStoreId : {};
+
+  if (cleanRadius > 0 && activeFilter) {
+    const place = activeFilter.geo?.district || activeFilter.geo?.city || region.label;
+    els.regionPill.textContent = `${place}: ${stores.length} ${stores.length === 1 ? "rede encontrada" : "redes encontradas"} em até ${cleanRadius} km`;
+  } else if (cleanRadius > 0) {
+    els.regionPill.textContent = `Buscando farmácias em até ${cleanRadius} km de ${formatCep(state.cep)}...`;
+  } else {
+    els.regionPill.textContent = `Região detectada: ${region.label} (${stores.length} farmácias disponíveis)`;
+  }
 
   els.storesList.innerHTML = "";
   els.pbmActions.innerHTML = "";
+
+  if (activeFilter?.error) {
+    els.radiusNote.className = "radius-note radius-note--warn";
+    els.radiusNote.textContent = `Não foi possível filtrar pelo raio agora (${activeFilter.error}). Exibindo todas as farmácias da região.`;
+    els.radiusNote.classList.remove("is-hidden");
+  } else if (activeFilter && stores.length === 0) {
+    const localHint =
+      activeFilter.unmappedNearby?.length > 0
+        ? ` Farmácias locais próximas no mapa: ${activeFilter.unmappedNearby.map((u) => `${u.name} (${u.formattedDistance})`).join(", ")}.`
+        : "";
+    els.radiusNote.className = "radius-note radius-note--warn";
+    els.radiusNote.textContent = `Nenhuma das 14 redes consultáveis foi encontrada em até ${cleanRadius} km.${localHint} Aumente o raio máximo (ex.: 10 km ou 25 km).`;
+    els.radiusNote.classList.remove("is-hidden");
+  } else if (activeFilter && activeFilter.excludedStores.length > 0) {
+    els.radiusNote.className = "radius-note";
+    els.radiusNote.textContent = `Fora do raio de ${cleanRadius} km (ou sem filial mapeada no OpenStreetMap): ${activeFilter.excludedStores.map((s) => s.name).join(", ")}.`;
+    els.radiusNote.classList.remove("is-hidden");
+  } else {
+    els.radiusNote.classList.add("is-hidden");
+  }
 
   for (const store of stores) {
     const label = document.createElement("label");
@@ -125,6 +471,15 @@ function renderStores() {
     const nameSpan = document.createElement("span");
     nameSpan.textContent = store.name;
     label.append(checkbox, nameSpan);
+
+    const distInfo = distancesByStoreId[store.id];
+    if (distInfo?.formattedDistance) {
+      const distBadge = document.createElement("span");
+      distBadge.className = "store-dist";
+      distBadge.textContent = distInfo.formattedDistance;
+      distBadge.title = distInfo.branchName ? `Filial mais próxima: ${distInfo.branchName}` : "";
+      label.append(distBadge);
+    }
 
     if (store.type === "browser") {
       const tag = document.createElement("span");
@@ -145,6 +500,57 @@ function renderStores() {
   }
 }
 
+async function resolveCurrentRadiusFilter() {
+  const cleanRadius = getEffectiveRadiusKm();
+  if (cleanRadius <= 0) {
+    currentRadiusFilter = null;
+    return null;
+  }
+  const key = getActiveRadiusKey();
+  if (currentRadiusFilter && currentRadiusFilter.key === key && !currentRadiusFilter.error) {
+    return currentRadiusFilter;
+  }
+  const { stores: regionalStores } = getStoresForCep(ALL_STORES, state.cep, state.showAllStores);
+  try {
+    const filtered = await filterStoresByRadius(regionalStores, state.cep, cleanRadius);
+    const record = { key, ...filtered, error: "" };
+    currentRadiusFilter = record;
+    return record;
+  } catch (err) {
+    const fallback = {
+      key,
+      radiusKm: cleanRadius,
+      geo: null,
+      stores: regionalStores,
+      excludedStores: [],
+      distancesByStoreId: {},
+      unmappedNearby: [],
+      error: err.message,
+    };
+    currentRadiusFilter = fallback;
+    return fallback;
+  }
+}
+
+async function refreshRadiusAndRenderStores() {
+  const seq = ++radiusLookupSeq;
+  const cleanRadius = getEffectiveRadiusKm();
+  if (cleanRadius <= 0) {
+    currentRadiusFilter = null;
+    renderStores(null);
+    return;
+  }
+  const cachedKey = getActiveRadiusKey();
+  if (currentRadiusFilter && currentRadiusFilter.key === cachedKey) {
+    renderStores(currentRadiusFilter);
+    return;
+  }
+  renderStores(null);
+  const resolved = await resolveCurrentRadiusFilter();
+  if (seq !== radiusLookupSeq) return;
+  renderStores(resolved);
+}
+
 function renderMedications() {
   const activeCount = state.medications.filter((m) => m.enabled !== false).length;
   els.medCount.textContent = String(activeCount);
@@ -153,7 +559,7 @@ function renderMedications() {
   if (state.medications.length === 0) {
     const empty = document.createElement("div");
     empty.className = "meds-empty";
-    empty.textContent = "Receita zerada. Clique em '+ Adicionar' para incluir seus medicamentos.";
+    empty.textContent = "Sua receita está vazia. Clique em '+ Adicionar' ou use 'Receita QR/PDF' para incluir seus medicamentos.";
     els.medsList.append(empty);
     return;
   }
@@ -182,7 +588,7 @@ function renderMedications() {
 
     const badges = document.createElement("div");
     badges.className = "med-badges";
-    const sus = med.susInfo || classifyMedicationSus(med);
+    const sus = classifyMedicationSus(med, { cep: state.cep });
     const susPill = document.createElement("span");
     susPill.className = sus.inAltoCusto
       ? "pill pill--high"
@@ -192,6 +598,22 @@ function renderMedications() {
     susPill.textContent = sus.badge;
     susPill.title = sus.detail;
     badges.append(susPill);
+    if (sus.inFarmaciaPopular) {
+      const fpPill = document.createElement("span");
+      fpPill.className =
+        sus.farmaciaPopularStatus === "exact" ? "pill pill--fp" : "pill pill--fp-warn";
+      fpPill.textContent = sus.farmaciaPopularBadge;
+      fpPill.title = sus.farmaciaPopularDetail;
+      badges.append(fpPill);
+    }
+    if (sus.inRemume && (!sus.inSus || sus.remumeStatus === "city")) {
+      const remumePill = document.createElement("span");
+      remumePill.className =
+        sus.remumeStatus === "city" ? "pill pill--remume" : "pill pill--remume-soft";
+      remumePill.textContent = sus.remumeBadge;
+      remumePill.title = sus.remumeDetail;
+      badges.append(remumePill);
+    }
     if (med.brand) {
       const brandPill = document.createElement("span");
       brandPill.className = "pill pill--brand";
@@ -333,16 +755,22 @@ async function navigateAndWaitReady(tabId, url, timeoutMs = 14000) {
 }
 
 async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
+  let snapshot;
   try {
     const tabInfo = await chrome.tabs.get(tabId);
     const curUrl = tabInfo?.url || "";
     if (!curUrl || /^(about:|chrome:|chrome-error:|edge:|devtools:)/i.test(curUrl)) {
-      return [];
+      return { products: [], pendingPrices: false };
     }
     const results = await chrome.scripting.executeScript({
       target: { tabId },
       args: [scrollY],
       func: (targetScrollY) => {
+        const pageText = (document.body?.innerText || "").slice(0, 2000);
+        if (/access denied|acesso negado|attention required/i.test(document.title) ||
+            (!pageText.includes("R$") && /access denied|acesso negado|verify you are human|verifique que voc[eê] [eé] humano/i.test(pageText))) {
+          return { error: "A farmácia bloqueou o acesso automatizado. Abra o site no Chrome para conferir a oferta e o login." };
+        }
         if (targetScrollY > 0) {
           window.scrollTo(0, targetScrollY);
         }
@@ -507,19 +935,23 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
           }
         }
 
-        return { jsonTexts, cards };
+        const pendingPrices = [...document.querySelectorAll("article[data-item-id], article[data-card]")]
+          .some((card) => !card.textContent.includes("R$") &&
+            !/indispon[ií]vel|esgotado|avise-?me/i.test(card.textContent));
+        return { jsonTexts, cards, pendingPrices };
       },
     });
-    const snapshot = results?.[0]?.result;
-    if (!snapshot) return [];
-    return extractProductsFromSnapshot(snapshot, baseUrl);
+    snapshot = results?.[0]?.result;
   } catch {
-    return [];
+    return { products: [], pendingPrices: false };
   }
+  if (snapshot?.error) throw new Error(snapshot.error);
+  return { products: extractProductsFromSnapshot(snapshot, baseUrl), pendingPrices: Boolean(snapshot?.pendingPrices) };
 }
 
 async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
-  const deadline = Date.now() + 7500;
+  const startedAt = Date.now();
+  let deadline = startedAt + 7500;
   const accumulated = new Map();
   const mergeProducts = (items) => {
     for (const item of items || []) {
@@ -535,16 +967,18 @@ async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
     const scrollOffset = attempt === 1 ? 650 : attempt === 2 ? 1300 : 0;
     attempt += 1;
     const latest = await readExtractedProductsFromTab(tabId, store.baseUrl, scrollOffset);
-    const all = mergeProducts(latest);
+    if (latest.pendingPrices) deadline = startedAt + 25000;
+    const all = mergeProducts(latest.products);
 
     if (spec && all.some((p) => matchesBrowserProduct(p, spec))) {
       // Breve leitura complementar para capturar eventuais cards mais baratos logo abaixo
       await sleep(250);
-      return mergeProducts(await readExtractedProductsFromTab(tabId, store.baseUrl, 700));
+      const extra = await readExtractedProductsFromTab(tabId, store.baseUrl, 700);
+      return mergeProducts(extra.products);
     }
     if (hasQueryMatch(all, query)) {
       stableQueryPolls += 1;
-      if (stableQueryPolls >= 2 && attempt >= 3) {
+      if (!latest.pendingPrices && stableQueryPolls >= 2 && attempt >= 3) {
         return all;
       }
     }
@@ -636,6 +1070,10 @@ function buildBrowserTerms(spec) {
   const terms = [];
   if (spec.browserQuery) {
     terms.push(spec.browserQuery);
+    if (/\bgotas\b/i.test(spec.browserQuery)) {
+      const noGotas = spec.browserQuery.replace(/\bgotas\b/gi, "").replace(/\s+/g, " ").trim();
+      if (noGotas) terms.push(noGotas);
+    }
     if (spec.browserQuery.includes(",")) {
       terms.push(spec.browserQuery.replace(/,/g, "."));
     }
@@ -652,13 +1090,13 @@ function buildBrowserTerms(spec) {
   return [...new Set(terms.filter(Boolean))];
 }
 
-async function queryBrowserStoreInTab(store, medications) {
+async function queryBrowserStoreInTab(store, medications, restoreTabId = null) {
   const firstTerms = medications.length > 0 ? buildBrowserTerms(medications[0]) : [];
   const initialUrl =
     firstTerms.length > 0
       ? store.searchTemplate.replace("{query}", encodeSearchTerm(firstTerms[0]))
       : store.baseUrl;
-  const tab = await chrome.tabs.create({ url: initialUrl, active: false });
+  const tab = await chrome.tabs.create({ url: initialUrl, active: Boolean(store.requiresActiveTab) });
   activeScraperTabIds.add(tab.id);
   const quotes = {};
   const pageCache = new Map();
@@ -699,7 +1137,11 @@ async function queryBrowserStoreInTab(store, medications) {
       }
 
       if (matched.length > 0) {
-        const cheapest = matched.reduce((best, cur) => (cur.price < best.price ? cur : best));
+        const explicitMatched = matched.filter(
+          (p) => hasExplicitDosageMatch(p.name, spec) || (p.context && hasExplicitDosageMatch(p.context, spec))
+        );
+        const pool = explicitMatched.length > 0 ? explicitMatched : matched;
+        const cheapest = pool.reduce((best, cur) => (cur.price < best.price ? cur : best));
         quotes[spec.key] = {
           store: store.name,
           medicationKey: spec.key,
@@ -711,10 +1153,26 @@ async function queryBrowserStoreInTab(store, medications) {
       }
     }
   } finally {
+    if (store.requiresActiveTab && restoreTabId != null) {
+      const [currentTab] = await chrome.tabs.query({ active: true, windowId: tab.windowId }).catch(() => []);
+      if (currentTab?.id === tab.id) {
+        await chrome.tabs.update(restoreTabId, { active: true }).catch(() => {});
+      }
+    }
     activeScraperTabIds.delete(tab.id);
     await chrome.tabs.remove(tab.id).catch(() => {});
   }
   return quotes;
+}
+
+function queryBrowserStore(store, medications) {
+  if (!store.requiresActiveTab) return queryBrowserStoreInTab(store, medications);
+  const task = visibleScraperTask.then(async () => {
+    const [originalTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return queryBrowserStoreInTab(store, medications, originalTab?.id);
+  });
+  visibleScraperTask = task.catch(() => {});
+  return task;
 }
 
 async function runBrowserStoresInParallel(stores, medications, quotesByStore, warnings, maxTabs = 3) {
@@ -725,7 +1183,10 @@ async function runBrowserStoresInParallel(stores, medications, quotesByStore, wa
       cursor += 1;
       const bStore = stores[idx];
       try {
-        quotesByStore[bStore.name] = await queryBrowserStoreInTab(bStore, medications);
+        quotesByStore[bStore.name] = await queryBrowserStore(bStore, medications);
+        if (Object.keys(quotesByStore[bStore.name]).length === 0) {
+          warnings.push(`${bStore.name}: nenhuma oferta lida. Confira o carregamento, o login e o CEP no site da farmácia.`);
+        }
       } catch (err) {
         warnings.push(`${bStore.name}: ${err.message}`);
         quotesByStore[bStore.name] = {};
@@ -792,7 +1253,18 @@ async function playCompletionSound(isError = false) {
 }
 
 async function runComparison() {
-  if (isComparing) return;
+  if (isComparing || !currentAccount) return;
+
+  const preCheck = await checkComparisonEligibility(currentAccount.id, 1);
+  if (!preCheck.allowed && (preCheck.reason === "trial_exhausted" || preCheck.reason === "monthly_limit_reached")) {
+    renderPlanUI(preCheck.entitlement, preCheck.reason === "trial_exhausted");
+    setStatus(preCheck.message, true);
+    if (preCheck.reason === "trial_exhausted") {
+      els.paywallCard.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }
+    return;
+  }
+
   let cep;
   try {
     cep = normalizeCep(els.cepInput.value);
@@ -803,17 +1275,47 @@ async function runComparison() {
   state.cep = cep;
   els.cepInput.value = formatCep(cep);
 
-  const activeMeds = state.medications.filter((m) => m.enabled !== false && Number(m.quantity || 0) > 0);
+  const activeMeds = structuredClone(state.medications.filter(
+    (m) => m.enabled !== false && Number.isSafeInteger(Number(m.quantity)) && Number(m.quantity) > 0
+  ));
   if (activeMeds.length === 0) {
     setStatus("Selecione ou adicione pelo menos um medicamento ativo.", true);
     return;
   }
 
+  const eligibility = await checkComparisonEligibility(currentAccount.id, activeMeds.length);
+  renderPlanUI(eligibility.entitlement, !eligibility.allowed);
+  if (!eligibility.allowed) {
+    setStatus(eligibility.message, true);
+    els.paywallCard.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+
   const { stores: regionalStores } = getStoresForCep(ALL_STORES, cep, state.showAllStores);
-  const activeVtex = regionalStores.filter(
+  let targetStores = regionalStores;
+  const storeDistances = {};
+  const activeRadiusKm = getEffectiveRadiusKm();
+  if (activeRadiusKm > 0) {
+    setStatus(`Localizando farmácias em até ${activeRadiusKm} km de ${formatCep(cep)}...`);
+    const radiusResult = await resolveCurrentRadiusFilter();
+    renderStores(radiusResult);
+    targetStores = radiusResult.stores;
+    for (const st of targetStores) {
+      const dist = radiusResult.distancesByStoreId?.[st.id];
+      if (dist?.formattedDistance) {
+        storeDistances[st.name] = dist.formattedDistance;
+      }
+    }
+    if (targetStores.length === 0) {
+      setStatus(`Nenhuma das 14 redes foi encontrada em até ${activeRadiusKm} km deste CEP. Tente aumentar o raio máximo (ex.: 10 km ou 25 km).`, true);
+      return;
+    }
+  }
+
+  const activeVtex = targetStores.filter(
     (s) => s.type === "vtex" && (state.enabledStores[s.id] ?? s.defaultEnabled)
   );
-  const activeBrowser = regionalStores.filter(
+  const activeBrowser = targetStores.filter(
     (s) => s.type === "browser" && (state.enabledStores[s.id] ?? s.defaultEnabled)
   );
   if (activeVtex.length === 0 && activeBrowser.length === 0) {
@@ -823,7 +1325,8 @@ async function runComparison() {
 
   isComparing = true;
   ensureAudioContext();
-  els.compareBtn.disabled = true;
+  state.lastResult = null;
+  setComparisonBusy(true);
   renderResults(null);
   const quotesByStore = {};
   const warnings = [];
@@ -853,18 +1356,35 @@ async function runComparison() {
 
     await Promise.all([vtexTask, browserTask]);
 
-    state.lastResult = {
+    const result = {
+      accountId: currentAccount.id,
       cep,
+      radiusKm: activeRadiusKm,
+      storeDistances,
       generatedAt: new Date().toISOString(),
-      medications: state.medications,
+      medications: activeMeds,
       quotesByStore,
+      warnings,
     };
-    await Promise.all([saveState(), saveLastResult(state.lastResult)]);
+    await Promise.all([saveState(false), saveLastResult(result)]);
+    state.lastResult = result;
     renderResults(state.lastResult);
-    const allEmpty =
-      warnings.length > 0 && Object.values(quotesByStore).every((q) => Object.keys(q).length === 0);
+
+    const allEmpty = Object.values(quotesByStore).every((q) => Object.keys(q).length === 0);
+    if (!allEmpty) {
+      if (eligibility.reason === "free_trial") {
+        const updatedEntitlement = await consumeFreeTrial(currentAccount.id);
+        renderPlanUI(updatedEntitlement);
+      } else if (eligibility.reason === "lifetime") {
+        const updatedEntitlement = await consumeLifetimeComparison(currentAccount.id);
+        renderPlanUI(updatedEntitlement);
+      }
+    }
+
     setStatus(
-      warnings.length > 0
+      allEmpty
+        ? "Nenhuma oferta encontrada (seu limite de comparações não foi descontado). Confira os medicamentos, o CEP e as farmácias selecionadas."
+        : warnings.length > 0
         ? `Comparação concluída com avisos: ${warnings.join(" | ")}`
         : "Comparação concluída com sucesso!",
       allEmpty
@@ -875,7 +1395,7 @@ async function runComparison() {
     playCompletionSound(true);
   } finally {
     isComparing = false;
-    els.compareBtn.disabled = false;
+    setComparisonBusy(false);
   }
 }
 
@@ -949,9 +1469,10 @@ function renderRxPreview(items) {
     const wrap = document.createElement("div");
     const title = document.createElement("strong");
     title.textContent = `${item.label} (${item.quantity}x)`;
+    const sus = classifyMedicationSus(item);
     const susSpan = document.createElement("div");
     susSpan.className = "sp-muted";
-    susSpan.textContent = item.susInfo?.badge || "";
+    susSpan.textContent = [sus.badge, sus.farmaciaPopularBadge].filter(Boolean).join(" • ");
     wrap.append(title, susSpan);
 
     row.append(cb, wrap);
@@ -978,22 +1499,29 @@ async function detectQrCodesFromImageFile(file) {
 
 async function handleRxFileUpload(file) {
   if (!file) return;
+  const importSequence = ++rxImportSequence;
   setStatus(`Lendo receita "${file.name}"...`);
   renderRxQrBox([], []);
   renderRxPreview([]);
+  els.rxTextInput.value = "";
 
   try {
+    if (file.size > 20 * 1024 * 1024) throw new Error("O arquivo deve ter no máximo 20 MB.");
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
     if (isPdf) {
       const buffer = await file.arrayBuffer();
       const { text, links } = await extractTextFromPdfBuffer(buffer);
+      if (importSequence !== rxImportSequence) return;
       if (text) {
         els.rxTextInput.value = text;
       }
       renderRxQrBox([], links);
-      const parsed = parsePrescriptionText(text);
+      const warnings = [];
+      const parsed = parsePrescriptionText(text, warnings);
       renderRxPreview(parsed);
-      if (parsed.length > 0) {
+      if (warnings.length > 0) {
+        setStatus(`${parsed.length} medicamento(s) identificado(s). ${warnings.join(" ")}`, true);
+      } else if (parsed.length > 0) {
         setStatus(`${parsed.length} medicamento(s) extraído(s) do PDF da receita.`);
       } else if (links.length > 0) {
         setStatus("PDF sem texto selecionável (imagem escaneada), mas o link do QR foi detectado. Abra ou cole o texto abaixo.");
@@ -1004,12 +1532,16 @@ async function handleRxFileUpload(file) {
     }
 
     const qrValues = await detectQrCodesFromImageFile(file);
+    if (importSequence !== rxImportSequence) return;
     renderRxQrBox(qrValues, []);
     const textFromQr = qrValues.filter((v) => !/^https?:\/\//i.test(v)).join("\n");
-    const parsed = textFromQr ? parsePrescriptionText(textFromQr) : [];
+    const warnings = [];
+    const parsed = textFromQr ? parsePrescriptionText(textFromQr, warnings) : [];
     renderRxPreview(parsed);
 
-    if (parsed.length > 0) {
+    if (warnings.length > 0) {
+      setStatus(`${parsed.length} medicamento(s) identificado(s). ${warnings.join(" ")}`, true);
+    } else if (parsed.length > 0) {
       setStatus(`${parsed.length} medicamento(s) extraído(s) do QR Code.`);
     } else if (qrValues.length > 0) {
       setStatus("QR Code da receita lido! Abra o link acima e, se preferir, cole o texto dos remédios na caixa abaixo.");
@@ -1022,6 +1554,7 @@ async function handleRxFileUpload(file) {
       );
     }
   } catch (err) {
+    if (importSequence !== rxImportSequence) return;
     setStatus(`Erro ao ler arquivo da receita: ${err.message}`, true);
   }
 }
@@ -1049,7 +1582,7 @@ function applyRxItems(replaceExisting) {
   if (replaceExisting) {
     state.medications = ensureUniqueMedKeys(chosen, []);
     state.lastResult = null;
-    saveLastResult(null);
+    saveLastResult(null).catch((err) => setStatus(`Erro ao apagar comparação: ${err.message}`, true));
     renderResults(null);
   } else {
     state.medications = [
@@ -1060,17 +1593,277 @@ function applyRxItems(replaceExisting) {
   saveState();
   renderMedications();
   renderRxPreview([]);
-  els.rxImportBox.classList.add("is-hidden");
+  setPrescriptionDrawer(null);
   setStatus(`${chosen.length} medicamento(s) ${replaceExisting ? "definido(s) na" : "adicionado(s) à"} receita!`);
 }
 
+function setPrescriptionDrawer(mode) {
+  const rxOpen = mode === "rx";
+  const addOpen = mode === "add";
+  els.rxImportBox.classList.toggle("is-hidden", !rxOpen);
+  els.addForm.classList.toggle("is-hidden", !addOpen);
+  els.toggleRxBtn.classList.toggle("is-active", rxOpen);
+  els.toggleAddBtn.classList.toggle("is-active", addOpen);
+  els.toggleRxBtn.setAttribute("aria-expanded", String(rxOpen));
+  els.toggleAddBtn.setAttribute("aria-expanded", String(addOpen));
+  if (addOpen) {
+    els.newQuery.focus?.();
+  }
+}
+
 function wireEvents() {
+  els.authTabLogin.addEventListener("click", () => setAuthTab("login"));
+  els.authTabSignup.addEventListener("click", () => setAuthTab("signup"));
+
+  els.authLoginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    els.authLoginSubmit.disabled = true;
+    setAuthStatus("Verificando credenciais...");
+    try {
+      const account = await loginAccount({
+        email: els.authLoginEmail.value,
+        password: els.authLoginPassword.value,
+      });
+      await enterAuthenticatedApp(account);
+    } catch (err) {
+      setAuthStatus(err.message, true);
+    } finally {
+      els.authLoginSubmit.disabled = false;
+    }
+  });
+
+  els.authSignupForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    els.authSignupSubmit.disabled = true;
+    setAuthStatus("Criando conta...");
+    try {
+      const account = await registerAccount(
+        {
+          name: els.authSignupName.value,
+          email: els.authSignupEmail.value,
+          password: els.authSignupPassword.value,
+          confirmPassword: els.authSignupConfirm.value,
+        },
+        undefined,
+        buildDefaultUserState()
+      );
+      if (account.needsEmailConfirmation) {
+        const email = els.authSignupEmail.value.trim();
+        els.authSignupForm.reset();
+        setAuthTab("login");
+        els.authLoginEmail.value = email;
+        setAuthStatus("Conta criada! Confirme seu e-mail para entrar no EconoFarma.");
+        return;
+      }
+      await enterAuthenticatedApp(account);
+    } catch (err) {
+      setAuthStatus(err.message, true);
+    } finally {
+      els.authSignupSubmit.disabled = false;
+    }
+  });
+
+  els.authForgotBtn.addEventListener("click", async () => {
+    const email = els.authLoginEmail.value.trim();
+    if (!email) {
+      setAuthStatus("Digite seu e-mail acima e clique novamente em Esqueci minha senha.", true);
+      return;
+    }
+    els.authForgotBtn.disabled = true;
+    setAuthStatus("Enviando link de redefinição de senha...");
+    try {
+      await requestPasswordReset(email);
+      setAuthStatus("Se o e-mail estiver cadastrado, enviamos um link de redefinição para sua caixa de entrada.");
+    } catch (err) {
+      setAuthStatus(err.message, true);
+    } finally {
+      els.authForgotBtn.disabled = false;
+    }
+  });
+
+  els.toggleAccountBtn.addEventListener("click", () => {
+    els.accountPanel.classList.toggle("is-hidden");
+    setAccountStatus("");
+  });
+  els.closeAccountBtn.addEventListener("click", () => {
+    els.accountPanel.classList.add("is-hidden");
+    els.deleteAccountForm.reset();
+    setAccountStatus("");
+  });
+
+  els.logoutBtn.addEventListener("click", async () => {
+    if (isComparing) return;
+    cleanupScraperTabs();
+    await logoutAccount().catch(() => {});
+    showAuthGate("login");
+    setAuthStatus("Sessão encerrada com sucesso.");
+  });
+
+  els.deleteAccountForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (isComparing || !currentAccount) return;
+    els.deleteAccountBtn.disabled = true;
+    setAccountStatus("Excluindo conta...");
+    try {
+      await deleteAccount(currentAccount.id, els.deleteAccountPassword.value);
+      const auth = await getAuthState();
+      showAuthGate(getAuthMode() === "supabase" ? "login" : auth.accounts.length === 0 ? "signup" : "login");
+      setAuthStatus("Conta e dados excluídos.");
+    } catch (err) {
+      setAccountStatus(err.message, true);
+    } finally {
+      els.deleteAccountBtn.disabled = false;
+    }
+  });
+
+  els.planUpgradeLink.addEventListener("click", () => {
+    if (currentEntitlement?.trialUsed) {
+      els.paywallCard.classList.remove("is-hidden");
+    } else {
+      els.paywallCard.classList.toggle("is-hidden");
+    }
+    setPaywallStatus("");
+  });
+
+  els.paywallCheckoutBtn.addEventListener("click", async () => {
+    if (!currentAccount) return;
+    els.paywallCheckoutBtn.disabled = true;
+    setPaywallStatus("Preparando checkout seguro no Mercado Pago...");
+    try {
+      const res = await startMercadoPagoCheckout(currentAccount.id);
+      if (res.alreadyLifetime) {
+        pendingCheckoutCheck = false;
+        renderPlanUI(res.entitlement);
+        setStatus("Esta conta já possui Acesso Vitalício ativo!");
+        return;
+      }
+      pendingCheckoutCheck = true;
+      await chrome.tabs.create({ url: res.url });
+      setPaywallStatus(
+        "Checkout do Mercado Pago aberto (R$ 30,00 via Pix ou cartão). Após pagar, clique em 'Já paguei — Verificar acesso'."
+      );
+    } catch (err) {
+      els.activationCodeForm.classList.remove("is-hidden");
+      setPaywallStatus(err.message, true);
+    } finally {
+      els.paywallCheckoutBtn.disabled = false;
+    }
+  });
+
+  const refreshPendingCheckout = async () => {
+    if (!pendingCheckoutCheck || !currentAccount || currentEntitlement?.isLifetime) return;
+    try {
+      const ent = await getEntitlementState(currentAccount.id);
+      if (ent.isLifetime) {
+        pendingCheckoutCheck = false;
+        renderPlanUI(ent);
+        setStatus("Pagamento Mercado Pago confirmado! Acesso Vitalício ativo.");
+      }
+    } catch {
+      // Usuário pode verificar manualmente no botão
+    }
+  };
+  window.addEventListener("focus", refreshPendingCheckout);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshPendingCheckout();
+  });
+
+  els.paywallRefreshBtn.addEventListener("click", async () => {
+    if (!currentAccount) return;
+    els.paywallRefreshBtn.disabled = true;
+    setPaywallStatus("Verificando plano na sua conta...");
+    try {
+      const ent = await getEntitlementState(currentAccount.id);
+      renderPlanUI(ent, !ent.isLifetime);
+      if (ent.isLifetime) {
+        setStatus("Acesso Vitalício liberado! Até 20 comparações/mês ativas.");
+      } else {
+        setPaywallStatus("Pagamento ainda não identificado nesta conta. Aguarde alguns segundos e tente novamente.", true);
+      }
+    } catch (err) {
+      setPaywallStatus(err.message, true);
+    } finally {
+      els.paywallRefreshBtn.disabled = false;
+    }
+  });
+
+  const bindCouponForm = ({ formEl, inputEl, submitBtn, setFormStatus }) => {
+    formEl.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!currentAccount) return;
+      submitBtn.disabled = true;
+      setFormStatus("Validando cupom...");
+      try {
+        const ent = await redeemActivationCode(currentAccount.id, inputEl.value);
+        renderPlanUI(ent);
+        if (ent.isLifetime) {
+          formEl.reset();
+          formEl.classList.add("is-hidden");
+          setFormStatus("");
+          setStatus("Cupom aplicado! Acesso Vitalício ativo.");
+        } else {
+          setFormStatus("Não foi possível confirmar a ativação.", true);
+        }
+      } catch (err) {
+        setFormStatus(err.message, true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  };
+
+  const toggleCouponDrawer = (formEl, btnEl, statusFn, inputEl) => {
+    const isOpen = formEl.classList.contains("is-hidden");
+    formEl.classList.toggle("is-hidden", !isOpen);
+    btnEl.classList.toggle("is-active", isOpen);
+    btnEl.setAttribute("aria-expanded", String(isOpen));
+    statusFn("");
+    if (isOpen && inputEl) {
+      inputEl.focus();
+    }
+  };
+
+  els.paywallToggleCodeBtn.addEventListener("click", () => {
+    toggleCouponDrawer(
+      els.activationCodeForm,
+      els.paywallToggleCodeBtn,
+      setPaywallStatus,
+      els.activationCodeInput
+    );
+  });
+
+  els.discreetCouponBtn.addEventListener("click", () => {
+    toggleCouponDrawer(
+      els.discreetCouponForm,
+      els.discreetCouponBtn,
+      setDiscreetCouponStatus,
+      els.discreetCouponInput
+    );
+  });
+
+  bindCouponForm({
+    formEl: els.activationCodeForm,
+    inputEl: els.activationCodeInput,
+    submitBtn: els.activationCodeSubmit,
+    setFormStatus: setPaywallStatus,
+  });
+
+  bindCouponForm({
+    formEl: els.discreetCouponForm,
+    inputEl: els.discreetCouponInput,
+    submitBtn: els.discreetCouponSubmit,
+    setFormStatus: setDiscreetCouponStatus,
+  });
+
   const applyCepUpdate = () => {
     const digits = els.cepInput.value.replace(/\D/g, "");
     if (digits.length !== 8) return;
+    if (state.cep === digits) return;
     state.cep = digits;
     els.cepInput.value = formatCep(digits);
-    renderStores();
+    currentRadiusFilter = null;
+    refreshRadiusAndRenderStores();
+    renderMedications();
     saveState();
     setStatus("");
   };
@@ -1078,27 +1871,54 @@ function wireEvents() {
   els.cepInput.addEventListener("input", applyCepUpdate);
   els.cepInput.addEventListener("blur", () => {
     try {
-      state.cep = normalizeCep(els.cepInput.value);
+      const normalized = normalizeCep(els.cepInput.value);
+      const changed = state.cep !== normalized;
+      state.cep = normalized;
       els.cepInput.value = formatCep(state.cep);
-      renderStores();
-      saveState();
+      if (changed) {
+        currentRadiusFilter = null;
+        refreshRadiusAndRenderStores();
+        renderMedications();
+        saveState();
+      }
       setStatus("");
     } catch {
       // Usuário pode estar editando
     }
   });
 
+  els.radiusSelect.addEventListener("change", () => {
+    state.radiusKm = normalizeRadiusKm(els.radiusSelect.value);
+    if (state.showAllStores) {
+      state.showAllStores = false;
+      els.showAllStoresCb.checked = false;
+      els.radiusSelect.disabled = false;
+      saveState();
+    } else {
+      state.lastResult = null;
+      renderResults(null);
+    }
+    saveAccountRadiusPref(currentAccount?.id, state.radiusKm);
+    saveState(false);
+    currentRadiusFilter = null;
+    refreshRadiusAndRenderStores();
+    setStatus("");
+  });
+
   els.showAllStoresCb.addEventListener("change", () => {
     state.showAllStores = els.showAllStoresCb.checked;
-    renderStores();
+    els.radiusSelect.disabled = state.showAllStores;
+    currentRadiusFilter = null;
+    refreshRadiusAndRenderStores();
     saveState();
   });
 
   els.toggleRxBtn.addEventListener("click", () => {
-    els.rxImportBox.classList.toggle("is-hidden");
+    const isCurrentlyOpen = !els.rxImportBox.classList.contains("is-hidden");
+    setPrescriptionDrawer(isCurrentlyOpen ? null : "rx");
   });
   els.closeRxBtn.addEventListener("click", () => {
-    els.rxImportBox.classList.add("is-hidden");
+    setPrescriptionDrawer(null);
   });
   els.rxFileInput.addEventListener("change", (event) => {
     const file = event.target.files?.[0];
@@ -1106,23 +1926,28 @@ function wireEvents() {
     handleRxFileUpload(file).catch(() => {});
   });
   els.rxParseTextBtn.addEventListener("click", () => {
-    const parsed = parsePrescriptionText(els.rxTextInput.value);
+    rxImportSequence += 1;
+    const warnings = [];
+    const parsed = parsePrescriptionText(els.rxTextInput.value, warnings);
     renderRxPreview(parsed);
     setStatus(
-      parsed.length > 0
+      warnings.length > 0
+        ? `${parsed.length} medicamento(s) identificado(s). ${warnings.join(" ")}`
+        : parsed.length > 0
         ? `${parsed.length} medicamento(s) identificado(s) no texto.`
         : "Nenhum medicamento reconhecido. Inclua dosagem (ex.: 450mg) ou quantidade (ex.: 60cp).",
-      parsed.length === 0
+      parsed.length === 0 || warnings.length > 0
     );
   });
   els.rxReplaceBtn.addEventListener("click", () => applyRxItems(true));
   els.rxAppendBtn.addEventListener("click", () => applyRxItems(false));
 
   els.toggleAddBtn.addEventListener("click", () => {
-    els.addForm.classList.toggle("is-hidden");
+    const isCurrentlyOpen = !els.addForm.classList.contains("is-hidden");
+    setPrescriptionDrawer(isCurrentlyOpen ? null : "add");
   });
   els.cancelAddBtn.addEventListener("click", () => {
-    els.addForm.classList.add("is-hidden");
+    setPrescriptionDrawer(null);
     els.addForm.reset();
   });
 
@@ -1130,7 +1955,7 @@ function wireEvents() {
     state.medications = [];
     state.lastResult = null;
     saveState();
-    saveLastResult(null);
+    saveLastResult(null).catch((err) => setStatus(`Erro ao apagar comparação: ${err.message}`, true));
     renderMedications();
     renderResults(null);
     setStatus("Lista de medicamentos zerada.");
@@ -1152,7 +1977,7 @@ function wireEvents() {
       renderMedications();
       els.addForm.reset();
       els.newQty.value = "1";
-      els.addForm.classList.add("is-hidden");
+      setPrescriptionDrawer(null);
       setStatus(`"${med.label}" adicionado à receita.`);
     } catch (err) {
       setStatus(err.message, true);
@@ -1165,30 +1990,16 @@ function wireEvents() {
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get([
-    "cep",
-    "showAllStores",
-    "medications",
-    "enabledStores",
-  ]);
-  if (stored.cep) state.cep = stored.cep;
-  if (typeof stored.showAllStores === "boolean") state.showAllStores = stored.showAllStores;
-  if (Array.isArray(stored.medications)) {
-    state.medications = stored.medications.map(enrichMedicationSus);
-  }
-  if (stored.enabledStores && typeof stored.enabledStores === "object") {
-    state.enabledStores = { ...state.enabledStores, ...stored.enabledStores };
-  }
-  state.lastResult = null;
-
-  els.cepInput.value = formatCep(state.cep);
-  els.showAllStoresCb.checked = state.showAllStores;
-  renderStores();
-  renderMedications();
-  renderResults(null);
   wireEvents();
+  const auth = await getAuthState();
+  if (auth.currentAccount) {
+    await enterAuthenticatedApp(auth.currentAccount);
+  } else {
+    showAuthGate(auth.accounts.length === 0 ? "signup" : "login");
+  }
 }
 
 init().catch((err) => {
+  setAuthStatus(`Erro ao iniciar extensão: ${err.message}`, true);
   setStatus(`Erro ao iniciar extensão: ${err.message}`, true);
 });

@@ -1,11 +1,11 @@
 {
-  "name": "farma-economia-extension",
-  "version": "1.0.0",
-  "description": "Extensão Chrome MV3 para comparação regional de receitas médicas por CEP com suporte a PBM logado e referência SUS (RENAME/CEAF).",
+  "name": "econo-farma-extension",
+  "version": "1.0.2",
+  "description": "EconoFarma — Extensão Chrome MV3 comparadora de preços de medicamentos por CEP com suporte a PBM logado, Farmácia Popular e SUS (RENAME/CEAF).",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "pack": "rm -f dist/farma-economia-extension.zip && mkdir -p dist && zip -r dist/farma-economia-extension.zip manifest.json LICENSE icons background sidepanel report src -x '*.DS_Store'"
+    "pack": "rm -f dist/econo-farma-extension.zip && mkdir -p dist && zip -r dist/econo-farma-extension.zip manifest.json LICENSE privacy.html icons background sidepanel report src -x '*.DS_Store'"
   },
   "license": "Apache-2.0"
 }

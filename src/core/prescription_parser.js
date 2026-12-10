@@ -1,7 +1,17 @@
 /** Parser de receitas digitais (texto de PDF ou QR Code) para medicamentos pesquisáveis. */
 
 import { createCustomMedication, enrichMedicationSus } from "./catalog.js";
-import { buildCountPattern, escapeRegex, stripAccents } from "./matching.js";
+import {
+  compilePatternsForMedication,
+  detectReleaseForm,
+  extractBottleVolumes,
+  extractNormalizedDosageInfo,
+  extractSearchTermsFromDrugName,
+  getMedicationInputIssue,
+  isCombinationText,
+  parseLiquidConcentration,
+  stripAccents,
+} from "./matching.js";
 
 const KNOWN_BRANDS = [
   "Medley",
@@ -37,24 +47,16 @@ const INLINE_POSOLOGIA_RE =
 const INLINE_FREQ_PACK_NOISE_RE =
   /\b\d+\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\s+(?:ao\s+dia|por\s+dia|de\s+\d+\s*\/\s*\d+\s*h|[aà]\s+noite|pela\s+manh[aã]|em\s+jejum|ap[oó]s|antes)\b.*$/i;
 
+const LIQUID_CONC_LINE_RE =
+  /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ui|g)\s*\/\s*(?:(\d+(?:[.,]\d+)?)\s*)?ml\b/i;
+const VOLUME_PACK_RE = /\b(\d+(?:[.,]\d+)?)\s*ml\b/i;
+const LIQUID_FORM_NOISE_RE =
+  /\b(?:solu[cç][aã]o\s+oral|suspens[aã]o\s+(?:oral|injet[aá]vel)|injet[aá]vel|gotas?|xarope|col[ií]rio|frascos?|ampolas?|seringas?(?:\s+preenchidas?)?|gotejador|oral|c\/|com)\b/gi;
 const DOSAGE_RE = /\b(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ml|ui|g)\b/i;
 const FORM_RE = /\b(CR|ER|XR|SR|LP)\b/i;
-const PACK_RE = /(?:c\/\s*|cx\s*c\/\s*|com\s+)(\d+)\b|\b(\d+)\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\b/i;
-const BOX_QTY_RE = /\b(\d+)\s*(?:caixa|caixas|cx|cxs|frasco|frascos|unidade|unidades)\b/i;
-const SALT_PREFIX_RE =
-  /^(?:cloridrato|oxalato|hemifumarato|hemitartarato|bromidrato|mesilato|fosfato|dipropionato|furoato|mononitrato|dinitrato|maleato|tartarato|besilato|succinato|fumarato|valproato|carbonato)\s+de\s+/i;
-const COMPOUND_PREFIX_WORDS = new Set([
-  "acido",
-  "vitamina",
-  "complexo",
-  "cloreto",
-  "sulfato",
-  "oxido",
-  "hidroxido",
-  "carbonato",
-  "bicarbonato",
-  "nitrato",
-]);
+const PACK_RE =
+  /(?:(?:c\/\s*|cx\s*c\/\s*|com\s+)(\d+)(?:\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?))?\b|\b(\d+)\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\b)/i;
+const BOX_QTY_RE = /\b(\d+)\s*(?:caixa|caixas|cx|cxs|frasco|frascos|ampola|ampolas|seringa|seringas|unidade|unidades)\b/i;
 
 function normalizeText(value) {
   return String(value || "")
@@ -74,7 +76,7 @@ function detectBrand(line) {
   return "";
 }
 
-function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand) {
+function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand, liquidConc = null, volumeMl = null, hasComboDosage = false) {
   let cleaned = line
     .replace(/^\s*(?:\d+[.)\-\]]|[•●▪\-*])\s*/, "")
     .replace(/\.{2,}/g, " ")
@@ -82,21 +84,42 @@ function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand)
 
   if (boxMatch) cleaned = cleaned.replace(boxMatch[0], " ");
   if (packMatch) cleaned = cleaned.replace(packMatch[0], " ");
-  if (dosageMatch) cleaned = cleaned.replace(dosageMatch[0], " ");
+  if (liquidConc || hasComboDosage) {
+    cleaned = cleaned.replace(new RegExp(LIQUID_CONC_LINE_RE.source, "gi"), " ");
+  }
+  if (hasComboDosage) {
+    cleaned = cleaned
+      .replace(/\b\d+(?:[.,]\d+)?\s*[+/]\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|ui|g)(?:\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml)?\b/gi, " ")
+      .replace(new RegExp(DOSAGE_RE.source, "gi"), " ");
+  } else if (dosageMatch) {
+    cleaned = cleaned.replace(dosageMatch[0], " ");
+  }
+  if (volumeMl != null) {
+    cleaned = cleaned.replace(new RegExp(`\\b${String(volumeMl).replace(/[.,]/g, "[,.]")}\\s*ml\\b`, "gi"), " ");
+  }
   if (formMatch) cleaned = cleaned.replace(new RegExp(`\\b${formMatch[1]}\\b`, "i"), " ");
   if (brand) cleaned = cleaned.replace(new RegExp(`\\b${brand}\\b`, "i"), " ");
 
   cleaned = cleaned
     .replace(/\((?:uso\s+cont[ií]nuo|gen[eé]rico|c1|lista\s+c1)?\)/gi, " ")
     .replace(/\bgen[eé]rico\b/gi, " ")
-    .replace(/\bde\s+libera[cç][aã]o\s+(?:prolongada|controlada|retardada)\b/gi, " ")
-    .replace(/[(),\-:/]+/g, " ")
+    .replace(/\bde\s+libera[cç][aã]o\s+(?:prolongada|controlada|retardada)\b/gi, " ");
+  if (liquidConc || volumeMl != null || hasComboDosage) {
+    cleaned = cleaned.replace(LIQUID_FORM_NOISE_RE, " ");
+  }
+  cleaned = cleaned
+    .replace(/[(),\-:]+/g, " ")
+    .replace(/\s*\+\s*$/g, " ")
+    .replace(/^\s*\+\s*/g, " ")
+    .replace(/\s*\+\s*(?=\s*\+)/g, " ")
+    .replace(/\s*\+\s*/g, " + ")
     .replace(/\s+/g, " ")
     .trim();
 
   const words = cleaned.split(/\s+/).filter(Boolean);
-  if (words.length > 4) {
-    cleaned = words.slice(0, 3).join(" ");
+  const maxWords = cleaned.includes("+") ? 6 : 4;
+  if (words.length > maxWords) {
+    cleaned = words.slice(0, maxWords).join(" ");
   }
   return cleaned;
 }
@@ -104,10 +127,10 @@ function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand)
 function looksLikeMedicationLine(line) {
   if (!line || line.length < 5 || line.length > 220) return false;
   if (IGNORE_LINE_RE.test(line.trim())) return false;
-  return DOSAGE_RE.test(line) || PACK_RE.test(line);
+  return LIQUID_CONC_LINE_RE.test(line) || DOSAGE_RE.test(line) || PACK_RE.test(line);
 }
 
-function parseLineToMedication(rawLine, index) {
+function parseLineToMedication(rawLine, index, warnings) {
   const fullLine = rawLine.replace(/\s+/g, " ").trim();
   const line = fullLine
     .replace(INLINE_POSOLOGIA_RE, " ")
@@ -115,10 +138,25 @@ function parseLineToMedication(rawLine, index) {
     .replace(/\s+/g, " ")
     .trim();
   if (!looksLikeMedicationLine(line)) return null;
+  const issue = getMedicationInputIssue(line);
+  if (issue) {
+    warnings.push(`Item ${index + 1} não importado. ${issue}`);
+    return null;
+  }
 
-  const dosageMatch = line.match(DOSAGE_RE);
+  const comboInfo = extractNormalizedDosageInfo(line);
+  const hasComboDosage = comboInfo.components.length > 1;
+  const liquidConc = !hasComboDosage ? parseLiquidConcentration(line) : null;
+  const dosageMatch = liquidConc || hasComboDosage ? null : line.match(DOSAGE_RE);
   const formMatch = line.match(FORM_RE);
-  const rawPackMatch = line.match(PACK_RE);
+  const bottleVolumes = [...extractBottleVolumes(line)];
+  const expectedVolumeMl =
+    (liquidConc || comboInfo.hasLiquid) && bottleVolumes.length > 0
+      ? bottleVolumes[0]
+      : !dosageMatch && !hasComboDosage && bottleVolumes.length > 0 && VOLUME_PACK_RE.test(line)
+        ? bottleVolumes[0]
+        : null;
+  const rawPackMatch = liquidConc || comboInfo.hasLiquid || expectedVolumeMl != null ? null : line.match(PACK_RE);
   const rawPackCount = rawPackMatch ? Number(rawPackMatch[1] || rawPackMatch[2]) : null;
   const hasExplicitPackPrefix = Boolean(rawPackMatch?.[1]);
   const packMatch =
@@ -128,29 +166,45 @@ function parseLineToMedication(rawLine, index) {
   const boxMatch = fullLine.match(BOX_QTY_RE);
   const brand = detectBrand(line);
 
-  const rawDrugName = cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand);
+  const rawDrugName = cleanDrugName(
+    line,
+    dosageMatch,
+    formMatch,
+    packMatch,
+    boxMatch,
+    brand,
+    liquidConc,
+    expectedVolumeMl,
+    hasComboDosage
+  );
   if (!rawDrugName || rawDrugName.length < 3 || /^\d+$/.test(rawDrugName)) {
     return null;
   }
 
-  const withoutSalt = stripAccents(rawDrugName).replace(SALT_PREFIX_RE, "").trim();
-  const cleanTokens = (withoutSalt || stripAccents(rawDrugName))
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  const firstTok = cleanTokens[0] || "";
-  if (firstTok.length < 3) return null;
-  const secondTok =
-    COMPOUND_PREFIX_WORDS.has(firstTok) && cleanTokens[1] && !/^\d/.test(cleanTokens[1])
-      ? cleanTokens[1]
-      : "";
-  const queryText = secondTok ? `${firstTok} ${secondTok}` : firstTok;
+  const searchTerms = extractSearchTermsFromDrugName(rawDrugName);
+  const queryText = searchTerms.primaryQuery;
+  if (!queryText || queryText.length < 3) return null;
 
-  const rawUnit = dosageMatch ? dosageMatch[2].toLowerCase() : "";
-  const dosageUnit = rawUnit === "µg" || rawUnit === "\u03bcg" || rawUnit === "ug" ? "mcg" : rawUnit;
-  const dosageValue = dosageMatch ? dosageMatch[1] : "";
-  const dosageMg = dosageUnit === "mg" ? dosageValue : dosageValue ? `${dosageValue}${dosageUnit}` : "";
-  const form = formMatch ? formMatch[1].toUpperCase() : "";
+  let dosageUnit = "";
+  let dosageValue = "";
+  let dosageMg = "";
+  let comboDosageLabel = "";
+  if (hasComboDosage) {
+    dosageValue = comboInfo.components.map((c) => c.value).join(" ");
+    dosageUnit = comboInfo.hasLiquid ? "mg/ml" : comboInfo.components[0]?.unit || "mg";
+    comboDosageLabel = comboInfo.components.map((c) => `${c.value}${c.unitLabel}`).join(" + ");
+    dosageMg = comboDosageLabel;
+  } else if (liquidConc) {
+    dosageValue = liquidConc.value;
+    dosageUnit = liquidConc.unitLabel;
+    dosageMg = `${dosageValue}${dosageUnit}`;
+  } else if (dosageMatch) {
+    const rawUnit = dosageMatch[2].toLowerCase();
+    dosageUnit = rawUnit === "µg" || rawUnit === "\u03bcg" || rawUnit === "ug" ? "mcg" : rawUnit;
+    dosageValue = dosageMatch[1];
+    dosageMg = dosageUnit === "mg" ? dosageValue : dosageValue ? `${dosageValue}${dosageUnit}` : "";
+  }
+  const form = formMatch ? formMatch[1].toUpperCase() : detectReleaseForm(line);
   const expectedCount = packMatch ? Number(packMatch[1] || packMatch[2]) : null;
   const quantity = boxMatch ? Math.max(1, Number(boxMatch[1])) : 1;
 
@@ -161,33 +215,40 @@ function parseLineToMedication(rawLine, index) {
 
   const labelParts = [displayName];
   if (form) labelParts.push(form);
-  if (dosageMatch) labelParts.push(`${dosageValue}${dosageUnit}`);
+  if (hasComboDosage) labelParts.push(comboDosageLabel);
+  else if (liquidConc) labelParts.push(`${dosageValue}${dosageUnit}`);
+  else if (dosageMatch) labelParts.push(`${dosageValue}${dosageUnit}`);
   if (brand) labelParts.push(brand);
-  if (expectedCount) labelParts.push(`${expectedCount}cps`);
+  if (expectedVolumeMl != null) labelParts.push(`${String(expectedVolumeMl).replace(".", ",")}ml`);
+  else if (expectedCount) labelParts.push(`${expectedCount}cps`);
 
-  const patterns = [`\\b${escapeRegex(firstTok)}\\b`];
-  if (secondTok) patterns.push(`\\b${escapeRegex(secondTok)}\\b`);
-  if (form) patterns.push(`\\b${escapeRegex(stripAccents(form.toLowerCase()))}\\b`);
-  if (dosageValue && dosageUnit) {
-    if (dosageUnit === "mg" && Number(dosageValue.replace(",", ".")) === 1000) {
-      patterns.push("\\b(?:1000\\s*mg|1(?:[.,]0+)?\\s*g)\\b");
-    } else {
-      const unitRe = dosageUnit === "mcg" ? "(?:mcg|µg|ug)" : dosageUnit;
-      patterns.push(`\\b${dosageValue.replace(/[.,]/g, "[,.]")}\\s*${unitRe}\\b`);
-    }
-  }
-  if (brand) {
-    const normBrand = stripAccents(brand.toLowerCase()).replace(/\s+/g, "\\s+");
-    patterns.push(`\\b${normBrand}\\b`);
-  }
-  if (expectedCount) patterns.push(buildCountPattern(expectedCount));
+  const baseSpec = {
+    query: queryText,
+    requiredTokens: searchTerms.requiredTokens,
+    isCombination: Boolean(hasComboDosage || searchTerms.isCombinationName || isCombinationText(line)),
+    dosageMg,
+    dosageValue,
+    dosageUnit,
+    form,
+    brand,
+    expectedCount,
+    expectedVolumeMl,
+  };
+  const patterns = compilePatternsForMedication(baseSpec).map((re) => re.source);
 
   const keySlug = queryText.replace(/\s+/g, "_");
+  const packSlug = expectedVolumeMl != null ? `${expectedVolumeMl}ml` : expectedCount || "any";
+  const browserFormTerm =
+    form.toUpperCase() === "GOTAS" && (liquidConc || comboInfo.hasLiquid || expectedVolumeMl != null)
+      ? ""
+      : form.toLowerCase();
   return enrichMedicationSus({
-    key: `rx_${keySlug}_${dosageMg || "std"}_${expectedCount || "any"}_${index}`,
+    key: `rx_${keySlug}_${(dosageMg || "std").replace(/[^a-z0-9]+/gi, "_")}_${packSlug}_${index}`,
     label: labelParts.join(" ").replace(/\s+/g, " ").trim(),
     query: queryText,
-    browserQuery: [queryText, form.toLowerCase(), dosageValue, stripAccents(brand.toLowerCase())]
+    requiredTokens: searchTerms.requiredTokens,
+    isCombination: baseSpec.isCombination,
+    browserQuery: [queryText, browserFormTerm, dosageValue, stripAccents(brand.toLowerCase())]
       .filter(Boolean)
       .join(" "),
     dosageMg,
@@ -196,13 +257,22 @@ function parseLineToMedication(rawLine, index) {
     form,
     brand,
     expectedCount,
+    expectedVolumeMl,
+    packUnit:
+      expectedVolumeMl != null
+        ? "ml"
+        : liquidConc || comboInfo.hasLiquid || /frasco|ampola|seringa/i.test(boxMatch?.[0] || "")
+          ? "frasco"
+          : expectedCount
+            ? "cp"
+            : "",
     quantity,
     enabled: true,
     patterns,
   });
 }
 
-function parseJsonQrPayload(trimmed) {
+function parseJsonQrPayload(trimmed, warnings) {
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
   try {
     const parsed = JSON.parse(trimmed);
@@ -216,18 +286,24 @@ function parseJsonQrPayload(trimmed) {
     if (!items) return null;
 
     return items
-      .map((item) => {
-        if (typeof item === "string") return parseLineToMedication(item, 0);
+      .map((item, index) => {
+        if (typeof item === "string") return parseLineToMedication(item, index, warnings);
         if (!item || typeof item !== "object") return null;
-        return createCustomMedication({
-          label: item.label || item.name || item.nome,
-          query: item.query || item.name || item.nome || item.principioAtivo,
-          dosageMg: item.dosageMg || item.dosagem,
-          form: item.form || item.forma,
-          expectedCount: item.expectedCount || item.quantidadeComprimidos,
-          brand: item.brand || item.laboratorio || item.marca,
-          quantity: item.quantity || item.caixas || 1,
-        });
+        try {
+          return createCustomMedication({
+            label: item.label || item.name || item.nome,
+            query: item.query || item.name || item.nome || item.principioAtivo || item.label,
+            dosageMg: item.dosageMg || item.dosagem,
+            form: item.form || item.forma,
+            expectedCount: item.expectedCount || item.quantidadeComprimidos || item.embalagem,
+            expectedVolumeMl: item.expectedVolumeMl || item.volumeMl || item.volume,
+            brand: item.brand || item.laboratorio || item.marca,
+            quantity: item.quantity || item.caixas || item.frascos || 1,
+          });
+        } catch (err) {
+          warnings.push(`Item ${index + 1} não importado. ${err.message}`);
+          return null;
+        }
       })
       .filter(Boolean);
   } catch {
@@ -235,12 +311,12 @@ function parseJsonQrPayload(trimmed) {
   }
 }
 
-export function parsePrescriptionText(rawText) {
+export function parsePrescriptionText(rawText, warnings = []) {
   const trimmed = String(rawText || "").trim();
   if (!trimmed) return [];
 
-  const jsonMeds = parseJsonQrPayload(trimmed);
-  if (jsonMeds && jsonMeds.length > 0) return jsonMeds;
+  const jsonMeds = parseJsonQrPayload(trimmed, warnings);
+  if (jsonMeds) return jsonMeds;
 
   const lines = trimmed
     .split(/\r?\n/)
@@ -250,9 +326,9 @@ export function parsePrescriptionText(rawText) {
   const seenKeys = new Set();
   const meds = [];
   lines.forEach((line, idx) => {
-    const parsed = parseLineToMedication(line, idx);
+    const parsed = parseLineToMedication(line, idx, warnings);
     if (!parsed) return;
-    const dedup = `${parsed.query}|${parsed.dosageMg}|${parsed.form}|${parsed.expectedCount}|${parsed.brand}`;
+    const dedup = `${parsed.query}|${parsed.dosageMg}|${parsed.form}|${parsed.expectedCount}|${parsed.expectedVolumeMl}|${parsed.brand}`;
     if (!seenKeys.has(dedup)) {
       seenKeys.add(dedup);
       meds.push(parsed);

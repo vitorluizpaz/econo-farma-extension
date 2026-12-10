@@ -2,6 +2,9 @@
 
 const LATIN1_DECODER = new TextDecoder("latin1");
 const UTF8_FATAL_DECODER = new TextDecoder("utf-8", { fatal: true });
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+const MAX_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_STREAM_BYTES = 32 * 1024 * 1024;
 
 function bytesToDecodedString(bytes, allowCidEvenNulls = false) {
   if (bytes.length === 0) return "";
@@ -200,10 +203,24 @@ async function inflateBytes(compressed) {
       const writer = ds.writable.getWriter();
       const writePromise = writer.write(compressed).catch(() => {});
       const closePromise = writer.close().catch(() => {});
-      const buf = await new Response(ds.readable).arrayBuffer();
+      const reader = ds.readable.getReader();
+      const chunks = [];
+      let length = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (length > MAX_STREAM_BYTES) {
+          await reader.cancel();
+          throw new RangeError("PDF descompactado excede o limite de leitura. Envie uma receita menor ou cole seu texto.");
+        }
+        chunks.push(value);
+      }
+      const buf = await new Blob(chunks).arrayBuffer();
       await Promise.all([writePromise, closePromise]);
       return new Uint8Array(buf);
-    } catch {
+    } catch (err) {
+      if (err instanceof RangeError) throw err;
       // Tenta outro formato
     }
   }
@@ -222,6 +239,10 @@ function indexOfSubarray(haystack, needle, fromIndex = 0) {
 
 export async function extractTextFromPdfBuffer(inputBuffer) {
   const bytes = inputBuffer instanceof Uint8Array ? inputBuffer : new Uint8Array(inputBuffer);
+  if (bytes.byteLength > MAX_PDF_BYTES) throw new Error("O PDF deve ter no máximo 20 MB.");
+  if (!new TextDecoder().decode(bytes.subarray(0, 1024)).includes("%PDF-")) {
+    throw new Error("O arquivo selecionado não é um PDF válido.");
+  }
   const rawAscii = LATIN1_DECODER.decode(bytes);
 
   const links = [];
@@ -244,6 +265,7 @@ export async function extractTextFromPdfBuffer(inputBuffer) {
   const endstreamNeedle = new TextEncoder().encode("endstream");
   const extractedChunks = [];
   let pos = 0;
+  let totalStreamBytes = 0;
 
   while (pos < bytes.length) {
     const startIdx = indexOfSubarray(bytes, streamNeedle, pos);
@@ -277,6 +299,10 @@ export async function extractTextFromPdfBuffer(inputBuffer) {
         streamBytes = inflated;
       }
       const streamText = LATIN1_DECODER.decode(streamBytes);
+      totalStreamBytes += streamBytes.byteLength;
+      if (totalStreamBytes > MAX_TOTAL_STREAM_BYTES) {
+        throw new Error("PDF excede o limite de leitura. Envie uma receita menor ou cole seu texto.");
+      }
       if (streamText.includes("BT") && /\bT[jJ]\b|['"]/.test(streamText)) {
         const parsed = parsePdfContentStream(streamText);
         if (parsed) extractedChunks.push(parsed);

@@ -4,7 +4,7 @@ const INSTALLMENT_RE = /\d+\s*x\s*(?:de\s*)?R\$\s*[\d.,]+/gi;
 const PROMO_PRICE_NOISE_RE =
   /(?:economize|desconto(?:\s+de)?|cashback|ganhe|frete(?:\s+gr[aá]tis)?(?:\s+a\s+partir|\s+acima)?(?:\s+de)?)\s*R\$\s*[\d.,]+/gi;
 const MULTI_UNIT_PROMO_RE =
-  /(?:(?:a\s+partir\s+de\s+)?(?:[2-9]|\d{2,})\s*(?:por|un(?:id(?:ades?)?)?|caixas?)\s*(?:de\s*)?R\$\s*[\d.,]+(?:\s*cada)?)/gi;
+  /(?<![\d.,])(?:a\s+partir\s+de\s+)?(?:[2-9]|\d{2,})\s*(?:por|un(?:id(?:ades?)?)?|caixas?)\s*(?:de\s*)?R\$\s*[\d.,]+(?:\s*cada)?/gi;
 const BRL_PRICE_RE = /R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/g;
 const OUT_OF_STOCK_RE = /\b(?:produto\s+indispon[ií]vel|avise-?me\s+quando\s+chegar|sem\s+estoque|esgotado)\b/i;
 
@@ -28,9 +28,7 @@ export function parseBrlPrices(text) {
     .replace(PROMO_PRICE_NOISE_RE, " ");
 
   const singleUnitCleaned = cleaned.replace(MULTI_UNIT_PROMO_RE, " ");
-  const singlePrices = extractRawBrlValues(singleUnitCleaned);
-  if (singlePrices.length > 0) return singlePrices;
-  return extractRawBrlValues(cleaned);
+  return extractRawBrlValues(singleUnitCleaned);
 }
 
 function coercePrice(value) {
@@ -51,7 +49,23 @@ function coercePrice(value) {
   return null;
 }
 
+function isUnavailable(node) {
+  return /(?:OutOfStock|SoldOut|Discontinued|PreOrder|BackOrder)$/i.test(String(node.availability || "")) ||
+    node.available === false || node.inStock === false || node.isAvailable === false ||
+    node.stock === 0 || node.stockQuantity === 0;
+}
+
 function extractOfferPrice(node) {
+  if (isUnavailable(node)) return null;
+  const offers = node.offers;
+  if (Array.isArray(offers)) {
+    const prices = offers
+      .filter((offer) => offer && typeof offer === "object")
+      .map(extractOfferPrice)
+      .filter((price) => price != null);
+    return prices.length > 0 ? Math.min(...prices) : null;
+  }
+  if (offers && typeof offers === "object") return extractOfferPrice(offers);
   for (const key of [
     "bestPrice",
     "priceTo",
@@ -69,17 +83,6 @@ function extractOfferPrice(node) {
       const price = coercePrice(node[key]);
       if (price != null) return price;
     }
-  }
-  const offers = node.offers;
-  if (Array.isArray(offers)) {
-    const prices = offers
-      .filter((o) => o && typeof o === "object")
-      .map(extractOfferPrice)
-      .filter((p) => p != null);
-    return prices.length > 0 ? Math.min(...prices) : null;
-  }
-  if (offers && typeof offers === "object") {
-    return extractOfferPrice(offers);
   }
   return null;
 }
@@ -107,6 +110,7 @@ export function extractProductsFromJson(payload, baseUrl) {
       return;
     }
     if (!node || typeof node !== "object") return;
+    if (isUnavailable(node)) return;
 
     const name = node.name || node.productName || node.title;
     const price = extractOfferPrice(node);
@@ -342,7 +346,7 @@ function resolveTitleFromPicked(picked, attrTexts, fallbackText) {
 }
 
 function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts, href }, baseUrl) {
-  if (OUT_OF_STOCK_RE.test(cardText || "") && !/\b(?:comprar|adicionar)\b/i.test(cardText || "")) {
+  if (OUT_OF_STOCK_RE.test(cardText || "")) {
     return null;
   }
   const prices = parseBrlPrices(cardText);
@@ -367,24 +371,29 @@ function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts
 export function extractProductsFromSnapshot(snapshot, baseUrl) {
   const products = [];
   if (!snapshot) return products;
+  const cardProducts = [];
+  const cardUrls = new Set();
+  for (const card of snapshot.cards || []) {
+    const url = resolveUrl(baseUrl, card.href || "");
+    if (url !== baseUrl) cardUrls.add(url.split("?")[0]);
+    const product = buildProductFromCardData(card, baseUrl);
+    if (product) cardProducts.push(product);
+  }
 
   for (const raw of snapshot.jsonTexts || []) {
     const trimmed = String(raw || "").trim();
     if (!trimmed) continue;
     try {
       const payload = JSON.parse(trimmed);
-      products.push(...extractProductsFromJson(payload, baseUrl));
+      products.push(...extractProductsFromJson(payload, baseUrl).filter(
+        (product) => !cardUrls.has(product.url.split("?")[0])
+      ));
     } catch {
       // Ignora JSON inválido
     }
   }
 
-  for (const cardData of snapshot.cards || []) {
-    const product = buildProductFromCardData(cardData, baseUrl);
-    if (product) products.push(product);
-  }
-
-  return deduplicateProducts(products);
+  return deduplicateProducts([...products, ...cardProducts]);
 }
 
 export function extractProductsFromDocument(doc, baseUrl) {

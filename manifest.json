@@ -1,13 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "FarmaEconomia — Comparador de Receitas",
-  "version": "1.0.0",
+  "name": "EconoFarma — Comparador de Preços",
+  "version": "1.0.2",
   "minimum_chrome_version": "116",
-  "description": "Compare preços da sua receita por CEP em farmácias do Brasil, com login PBM, leitura de receita digital e consulta SUS.",
+  "description": "Compare preços por CEP em farmácias do Brasil, leitura de receita digital e notificação de medicamentos fornecidos pelo SUS.",
   "permissions": [
     "storage",
     "sidePanel",
-    "tabs",
     "scripting"
   ],
   "host_permissions": [
@@ -24,7 +23,13 @@
     "https://*.panvel.com/*",
     "https://*.drogaraia.com.br/*",
     "https://*.drogasil.com.br/*",
-    "https://*.araujo.com.br/*"
+    "https://*.araujo.com.br/*",
+    "https://dxalkiwhoqdrzbjpozeh.supabase.co/*",
+    "https://cep.awesomeapi.com.br/*",
+    "https://brasilapi.com.br/*",
+    "https://viacep.com.br/*",
+    "https://nominatim.openstreetmap.org/*",
+    "https://photon.komoot.io/*"
   ],
   "background": {
     "service_worker": "background/service_worker.js",
@@ -34,7 +39,7 @@
     "default_path": "sidepanel/index.html"
   },
   "action": {
-    "default_title": "Abrir FarmaEconomia"
+    "default_title": "Abrir EconoFarma"
   },
   "icons": {
     "16": "icons/icon16.png",

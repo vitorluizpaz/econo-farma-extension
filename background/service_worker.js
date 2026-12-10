@@ -1,19 +1,26 @@
-/** Service worker MV3: configura Side Panel ao clicar no ícone e inicializa receita padrão. */
+/** Service worker MV3: configura Side Panel ao clicar no ícone e inicializa receita inicial no modo local. */
 
 import {
   ALL_STORES,
   DEFAULT_CEP,
-  createDefaultMedications,
+  createStarterMedications,
   enrichMedicationSus,
 } from "../src/core/catalog.js";
+import { isSupabaseConfigured } from "../src/core/supabase_config.js";
 
 async function ensureDefaults() {
-  const existing = await chrome.storage.local.get(["cep", "medications", "enabledStores"]);
+  if (isSupabaseConfigured()) {
+    return;
+  }
+  const existing = await chrome.storage.local.get(["accounts", "supabaseSession", "cep", "medications", "enabledStores"]);
+  if (existing.supabaseSession || (Array.isArray(existing.accounts) && existing.accounts.length > 0)) {
+    return;
+  }
   const updates = {};
   if (!existing.cep) updates.cep = DEFAULT_CEP;
 
   if (!Array.isArray(existing.medications)) {
-    updates.medications = createDefaultMedications();
+    updates.medications = createStarterMedications();
   } else if (existing.medications.length > 0) {
     updates.medications = existing.medications.map(enrichMedicationSus);
   }

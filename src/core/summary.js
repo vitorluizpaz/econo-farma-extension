@@ -1,12 +1,12 @@
 /** Cálculo de menor preço por medicamento, totais por farmácia e compra combinada. */
 
-function isValidQuote(quote) {
+export function isValidQuote(quote) {
   return Boolean(quote) && Number.isFinite(Number(quote.price)) && Number(quote.price) > 0;
 }
 
 export function summarizeQuotes(medications, quotesByStore) {
   const activeMeds = (medications || []).filter(
-    (m) => m && m.enabled !== false && Number(m.quantity || 0) > 0
+    (m) => m && m.enabled !== false && Number.isSafeInteger(Number(m.quantity)) && Number(m.quantity) > 0
   );
 
   const bestPerMed = {};
@@ -38,7 +38,7 @@ export function summarizeQuotes(medications, quotesByStore) {
     }
     storeTotals[storeName] = {
       total: Number(total.toFixed(2)),
-      complete: missing.length === 0,
+      complete: activeMeds.length > 0 && missing.length === 0,
       missing,
     };
   }

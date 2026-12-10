@@ -9,7 +9,21 @@ import {
   ALL_STORES,
   createCustomMedication,
   createDefaultMedications,
+  createStarterMedications,
 } from "../src/core/catalog.js";
+import {
+  deleteAccount,
+  getAuthMode,
+  getAuthState,
+  loadAccountData,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
+  requestPasswordReset,
+  saveAccountData,
+  verifyPassword,
+} from "../src/core/auth.js";
+import { isSupabaseConfigured } from "../src/core/supabase_config.js";
 import {
   extractProductsFromDocument,
   extractProductsFromJson,
@@ -28,16 +42,287 @@ import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
 import { parsePrescriptionText } from "../src/core/prescription_parser.js";
 import { buildComparisonHtml, formatBrl } from "../src/core/report_html.js";
 import { getStoresForCep, resolveCepRegion } from "../src/core/regions.js";
+import {
+  DEFAULT_RADIUS_KM,
+  RADIUS_OPTIONS_KM,
+  clearRadiusCaches,
+  filterStoresByRadius,
+  formatDistanceKm,
+  haversineDistanceKm,
+  matchStoreIdFromPharmacyName,
+  normalizeRadiusKm,
+} from "../src/core/radius.js";
+import {
+  checkComparisonEligibility,
+  consumeFreeTrial,
+  consumeLifetimeComparison,
+  getCurrentMonthKey,
+  getEntitlementState,
+  readBrowserTrialState,
+  redeemActivationCode,
+  startMercadoPagoCheckout,
+} from "../src/core/freemium.js";
 import { summarizeQuotes } from "../src/core/summary.js";
-import { classifyMedicationSus } from "../src/core/sus_catalog.js";
+import { classifyMedicationSus, resolveRemumeMunicipality } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
+test("importação preserva liberação prolongada, aceita associações e líquidos mg/ml, e informa mg/g sem truncá-las", () => {
+  const warnings = [];
+  const meds = parsePrescriptionText([
+    "Losartana + Hidroclorotiazida 50mg + 12,5mg 1cx",
+    "Betametasona 1mg/g pomada 1 bisnaga",
+    "Metformina de liberação prolongada 1000mg 1cx",
+  ].join("\n"), warnings);
+  assert.equal(meds.length, 2);
+  assert.equal(meds[0].isCombination, true);
+  assert.equal(meds[1].form, "LP");
+  assert.match(meds[1].label, /LP/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings.join(" "), /Concentrações/);
+  assert.ok(matchesSpec("Metformina de liberação prolongada 1000mg 30 comprimidos", meds[1]));
+  assert.ok(!matchesSpec("Metformina 1000mg 30 comprimidos", meds[1]));
+  const plain = createCustomMedication({ query: "metformina 1000mg" });
+  assert.equal(plain.dosageValue, "1000");
+  assert.ok(!matchesSpec("Metformina XR 1g 30 comprimidos", plain));
+  assert.ok(!matchesSpec("Metformina 500mg 30 comprimidos", plain));
+  assert.throws(() => createCustomMedication({ query: "betametasona", dosageMg: "1mg/g" }), /Concentrações/);
+  assert.throws(() => createCustomMedication({ query: "losartana", dosageMg: "0mg" }), /positiva/);
+  assert.throws(() => createCustomMedication({ query: "losartana", dosageMg: "abc" }), /positiva/);
+});
+
+test("QR JSON importa itens válidos mesmo quando outro item é inválido", () => {
+  const warnings = [];
+  const meds = parsePrescriptionText(JSON.stringify([
+    { name: "Betametasona", dosagem: "1mg/g" },
+    { label: "Rosuvastatina", dosageMg: "20mg", quantity: 2 },
+  ]), warnings);
+  assert.equal(meds.length, 1);
+  assert.equal(meds[0].query, "rosuvastatina");
+  assert.equal(meds[0].quantity, 2);
+  assert.equal(warnings.length, 1);
+});
+
+test("embalagens líquidas (Rivotril 2,5mg/ml 20ml, Amoxicilina 250mg/5ml 150ml) são importadas, casadas e separadas de comprimidos", () => {
+  const warnings = [];
+  const parsed = parsePrescriptionText([
+    "Rivotril 2,5mg/ml solução oral gotas 20ml - 2 frascos",
+    "Amoxicilina 250mg/5ml suspensão oral 150ml 1 frasco",
+  ].join("\n"), warnings);
+  assert.equal(warnings.length, 0);
+  assert.equal(parsed.length, 2);
+
+  const [rivotril, amox] = parsed;
+  assert.equal(rivotril.query, "rivotril");
+  assert.equal(rivotril.dosageMg, "2,5mg/ml");
+  assert.equal(rivotril.expectedVolumeMl, 20);
+  assert.equal(rivotril.quantity, 2);
+  assert.equal(rivotril.label, "Rivotril 2,5mg/ml 20ml");
+  assert.equal(rivotril.susInfo.inSus, true);
+  assert.equal(rivotril.susInfo.badge, "SUS • RENAME Básica");
+
+  assert.ok(matchesSpec("Rivotril 2,5mg/ml Solução Oral Gotas 20ml Roche", rivotril));
+  assert.ok(matchesSpec("Rivotril 2,5 mg/mL Frasco c/ 20 mL", rivotril));
+  assert.ok(!matchesSpec("Rivotril 2mg 30 Comprimidos", rivotril));
+  assert.ok(!matchesSpec("Rivotril 2,5mg/ml Solução Oral 10ml", rivotril));
+  assert.ok(!matchesSpec("Rivotril 5mg/ml Solução Oral 20ml", rivotril));
+
+  assert.equal(amox.dosageMg, "250mg/5ml");
+  assert.equal(amox.expectedVolumeMl, 150);
+  assert.ok(matchesSpec("Amoxicilina 250mg/5ml Suspensão Oral 150ml Medley", amox));
+  assert.ok(matchesSpec("Amoxicilina 50mg/ml Suspensão Oral 150ml EMS", amox));
+  assert.ok(!matchesSpec("Amoxicilina 500mg/5ml Suspensão Oral 150ml", amox));
+  assert.ok(!matchesSpec("Amoxicilina 500mg 21 Cápsulas", amox));
+
+  // Cadastro manual (Rivotril 2,5mg/ml 20ml) e isolamento contra comprimido
+  const manualRivotril = createCustomMedication({
+    query: "rivotril",
+    dosageMg: "2,5mg/ml",
+    expectedCount: "20ml",
+    quantity: 1,
+  });
+  assert.equal(manualRivotril.label, "Rivotril 2,5mg/ml 20ml");
+  assert.equal(manualRivotril.expectedVolumeMl, 20);
+  assert.equal(manualRivotril.expectedCount, null);
+  assert.ok(matchesSpec("Rivotril 2,5mg/ml Gotas 20ml", manualRivotril));
+  assert.ok(!matchesSpec("Rivotril 2,5mg/ml Gotas 10ml", manualRivotril));
+  assert.ok(!matchesSpec("Rivotril 2mg 30 Comprimidos", manualRivotril));
+
+  const bottleOnlyRivotril = createCustomMedication({
+    query: "rivotril",
+    dosageMg: "2,5mg/ml",
+    expectedCount: "1 frasco",
+  });
+  assert.equal(bottleOnlyRivotril.label, "Rivotril 2,5mg/ml 1 frasco");
+  assert.equal(bottleOnlyRivotril.packUnit, "frasco");
+  assert.equal(bottleOnlyRivotril.expectedCount, null);
+  assert.ok(matchesSpec("Rivotril 2,5mg/ml Solução Oral Gotas 20ml", bottleOnlyRivotril));
+  assert.ok(!matchesSpec("Rivotril 2mg 30 Comprimidos", bottleOnlyRivotril));
+
+  const bottleWithMl = createCustomMedication({
+    query: "rivotril",
+    dosageMg: "2,5mg/ml",
+    expectedCount: "1 frasco 20ml",
+  });
+  assert.equal(bottleWithMl.expectedVolumeMl, 20);
+  assert.equal(bottleWithMl.packUnit, "ml");
+  assert.throws(() => createCustomMedication({ query: "rivotril", expectedCount: "abc" }), /Embalagem|Formato de embalagem/i);
+
+  const solidRivotril = createCustomMedication({
+    query: "rivotril",
+    dosageMg: "2mg",
+    expectedCount: "30",
+  });
+  assert.ok(matchesSpec("Rivotril 2mg 30 Comprimidos", solidRivotril));
+  assert.ok(!matchesSpec("Rivotril 2,5mg/ml Gotas 20ml", solidRivotril));
+
+  // Relatório exibe "fr" / "frs" para apresentações líquidas
+  const html = buildComparisonHtml(
+    [rivotril],
+    {
+      "Drogaria São Paulo": {
+        [rivotril.key]: {
+          store: "Drogaria São Paulo",
+          medicationKey: rivotril.key,
+          productName: "Rivotril 2,5mg/ml Solução Oral Gotas 20ml",
+          price: 22.9,
+          seller: "1",
+          url: "https://www.drogariasaopaulo.com.br/rivotril/p",
+        },
+      },
+    },
+    "01310000"
+  );
+  assert.match(html, /2 frs/);
+});
+
+test("estoque JSON e DOM atual têm precedência sobre preços de catálogo desatualizados", () => {
+  const base = "https://www.drogaraia.com.br";
+  for (const availability of ["OutOfStock", "SoldOut", "Discontinued", "PreOrder"]) {
+    assert.deepEqual(extractProductsFromJson({ name: "Rosuvastatina 20mg", offers: { price: 5, availability: `https://schema.org/${availability}` } }, base), []);
+  }
+  const jsonTexts = [JSON.stringify({ name: "Rosuvastatina 20mg", url: "/produto", price: 5 })];
+  const card = { pickedTitle: "Rosuvastatina 20mg", cardText: "Rosuvastatina 20mg R$ 25,00 Comprar", href: "/produto", attrTexts: [] };
+  const available = extractProductsFromSnapshot({ jsonTexts, cards: [card] }, base);
+  assert.equal(available.length, 1);
+  assert.equal(available[0].price, 25);
+  const empty = extractProductsFromSnapshot({ jsonTexts, cards: [{ ...card, cardText: "Rosuvastatina 20mg R$ 25,00 Produto indisponível Adicionar à lista" }] }, base);
+  assert.deepEqual(empty, []);
+  assert.deepEqual(parseBrlPrices("2 por R$ 19,90 cada"), []);
+  assert.deepEqual(parseBrlPrices("1 por R$ 25,90 2 por R$ 19,90 cada"), [25.9]);
+  assert.deepEqual(parseBrlPrices("De R$ 150,00 Por R$ 106,99"), [150, 106.99]);
+});
+
+test("VTEX respeita estoque regional negativo, quantidade e falha de simulação", async () => {
+  const med = createCustomMedication({ query: "rosuvastatina", dosageMg: "20", quantity: 3 });
+  const store = ALL_STORES.find((item) => item.id === "catarinense");
+  let simulationMode = "empty";
+  let seenQuantity;
+  const mockFetch = async (url, options) => {
+    if (url.includes("/regions")) return { ok: true, json: async () => [] };
+    if (url.includes("/simulation")) {
+      seenQuantity = JSON.parse(options.body).items[0].quantity;
+      if (simulationMode === "failed") return { ok: false };
+      return { ok: true, json: async () => ({ items: [{ availability: simulationMode === "available" ? "available" : "withoutStock", sellingPrice: 1990, quantity: 3 }] }) };
+    }
+    return { status: 200, json: async () => [{ productName: "Rosuvastatina 20mg", items: [{ itemId: "sku", sellers: [{ sellerId: "1", commertialOffer: { Price: 25, AvailableQuantity: 5 } }] }] }] };
+  };
+  assert.deepEqual(await findCheapestInVtexStore(store, [med], "80540-180", mockFetch), {});
+  assert.equal(seenQuantity, 3);
+  simulationMode = "failed";
+  const fallback = (await findCheapestInVtexStore(store, [med], "80540-180", mockFetch))[med.key];
+  assert.equal(fallback.price, 25);
+  assert.equal(fallback.availabilityVerified, false);
+  const html = buildComparisonHtml([med], { Loja: { [med.key]: fallback } }, "80540-180");
+  assert.match(html, /Estoque regional não confirmado/);
+  simulationMode = "available";
+  const regional = (await findCheapestInVtexStore(store, [med], "80540-180", mockFetch))[med.key];
+  assert.equal(regional.price, 19.9);
+  assert.equal(regional.availabilityVerified, true);
+});
+
+test("VTEX usa a apresentação do SKU na correspondência", async () => {
+  const med = createCustomMedication({ query: "rosuvastatina", dosageMg: "20", expectedCount: 60 });
+  const store = ALL_STORES[0];
+  const mockFetch = async (url) => {
+    if (url.includes("/regions")) return { ok: true, json: async () => [] };
+    if (url.includes("/simulation")) return { ok: false };
+    return { status: 200, json: async () => [{ productName: "Rosuvastatina 20mg", items: [
+      { itemId: "30", name: "30 comprimidos", sellers: [{ commertialOffer: { Price: 10, AvailableQuantity: 8 } }] },
+      { itemId: "60", name: "60 comprimidos", sellers: [{ commertialOffer: { Price: 15, AvailableQuantity: 8 } }] },
+    ] }] };
+  };
+  const quote = (await findCheapestInVtexStore(store, [med], "80540-180", mockFetch))[med.key];
+  assert.equal(quote.price, 15);
+  assert.match(quote.productName, /60 comprimidos/);
+});
+
+test("VTEX procura além dos oito primeiros SKUs sem repetir simulações concorrentes", async () => {
+  const med = createCustomMedication({ query: "rosuvastatina", dosageMg: "20" });
+  const duplicate = { ...med, key: "duplicate" };
+  let simulations = 0;
+  const mockFetch = async (url, options) => {
+    if (url.includes("/regions")) return { ok: true, json: async () => [] };
+    if (url.includes("/simulation")) {
+      simulations += 1;
+      const sku = Number(JSON.parse(options.body).items[0].id);
+      return { ok: true, json: async () => ({ items: [{ availability: sku >= 9 ? "available" : "withoutStock", sellingPrice: sku * 100 }] }) };
+    }
+    return { status: 200, json: async () => [{ productName: "Rosuvastatina 20mg", items: Array.from({ length: 10 }, (_, index) => ({
+      itemId: String(index + 1), sellers: [{ commertialOffer: { Price: index + 1, AvailableQuantity: 10 } }],
+    })) }] };
+  };
+  const result = await findCheapestInVtexStore(ALL_STORES[0], [med, duplicate], "80540-180", mockFetch);
+  assert.equal(result[med.key].price, 9);
+  assert.equal(result[duplicate.key].price, 9);
+  assert.equal(simulations, 10);
+});
+
+test("PDF rejeita arquivos inválidos, grandes e streams de expansão excessiva", async () => {
+  await assert.rejects(extractTextFromPdfBuffer(Buffer.from("arquivo inválido")), /PDF válido/);
+  await assert.rejects(extractTextFromPdfBuffer(new Uint8Array(21 * 1024 * 1024)), /20 MB/);
+  const compressed = zlib.deflateSync(Buffer.alloc(9 * 1024 * 1024, 32));
+  const bomb = Buffer.concat([
+    Buffer.from("%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n"), compressed,
+    Buffer.from("\nendstream\nendobj\n%%EOF"),
+  ]);
+  await assert.rejects(extractTextFromPdfBuffer(bomb), /limite/);
+});
+
+test("relatório mostra subtotal parcial e ignora quantidades e ofertas inválidas", () => {
+  const meds = parsePrescriptionText("Rosuvastatina 20mg 1cx\nLosartana 25mg 1cx");
+  const quotes = { Loja: { [meds[0].key]: { store: "Loja", price: 10, productName: "Rosuvastatina 20mg" }, [meds[1].key]: { price: NaN, productName: "Inválido" } } };
+  const html = buildComparisonHtml(meds, quotes, "80540-180");
+  assert.match(html, /Subtotal dos Itens Encontrados/);
+  assert.match(html, /Não encontrado na consulta/);
+  assert.ok(!html.includes("R$ NaN"));
+  assert.equal(summarizeQuotes([{ ...meds[0], quantity: Infinity }], quotes).activeMeds.length, 0);
+  assert.equal(summarizeQuotes([], quotes).storeTotals.Loja.complete, false);
+});
+
+test("SUS exige conferência de apresentações sem validação exata e relatório exporta avisos sanitizados", () => {
+  for (const label of ["Fluoxetina 60mg", "Carbamazepina 500mg", "Ácido Valproico 1000mg", "Metformina XR 500mg"]) {
+    const sus = classifyMedicationSus({ label });
+    assert.equal(sus.status, "variant");
+    assert.match(sus.badge, /Conferir apresentação/);
+  }
+  const html = buildComparisonHtml([], {}, "80540-180", new Date(), ["Farmácia bloqueou <script>alert(1)</script>"]);
+  assert.match(html, /Avisos da consulta/);
+  assert.match(html, /&lt;script&gt;alert/);
+  assert.ok(!html.includes("Farmácia bloqueou <script>"));
+  const cached = createCustomMedication({ query: "fluoxetina", dosageMg: "60" });
+  cached.susInfo = { inSus: true, status: "exact", badge: "Classificação antiga" };
+  const refreshedHtml = buildComparisonHtml([cached], {}, "80540-180");
+  assert.ok(!refreshedHtml.includes("Classificação antiga"));
+  assert.match(refreshedHtml, /Conferir apresentação/);
+});
+
 test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
+  assert.match(manifest.name, /^EconoFarma\b/);
   assert.ok(manifest.name.length > 0 && manifest.name.length <= 75);
   assert.ok(manifest.description.length > 0 && manifest.description.length <= 132);
   assert.equal(manifest.minimum_chrome_version, "116");
@@ -1005,4 +1290,933 @@ test("PDF hex/CID strings, kerning TJ, /URI hex, URLs protocol-relative e guarda
   const sidepanelJs = fs.readFileSync(path.join(ROOT, "sidepanel/app.js"), "utf8");
   assert.match(sidepanelJs, /import\s*\{\s*classifyMedicationSus\s*\}\s*from\s*"\.\.\/src\/core\/sus_catalog\.js"/);
   assert.ok(!sidepanelJs.includes("DOMParser"));
+});
+
+function createMemoryStorage(initial = {}) {
+  const store = structuredClone(initial);
+  return {
+    _raw: store,
+    async get(keys) {
+      if (keys == null) return structuredClone(store);
+      const list = Array.isArray(keys) ? keys : [keys];
+      const out = {};
+      for (const key of list) {
+        if (Object.prototype.hasOwnProperty.call(store, key)) {
+          out[key] = structuredClone(store[key]);
+        }
+      }
+      return out;
+    },
+    async set(obj) {
+      for (const [k, v] of Object.entries(obj)) {
+        store[k] = structuredClone(v);
+      }
+    },
+    async remove(keys) {
+      const list = Array.isArray(keys) ? keys : [keys];
+      for (const key of list) delete store[key];
+    },
+  };
+}
+
+test("autenticação local cria conta com PBKDF2, isola receitas por conta, valida login/logout e exclui conta", async () => {
+  const localOpts = { supabaseConfig: { url: "", anonKey: "" } };
+  const storage = createMemoryStorage({
+    cep: "80540180",
+    medications: [createCustomMedication({ query: "rosuvastatina", dosageMg: "20" })],
+  });
+
+  await assert.rejects(
+    () =>
+      registerAccount(
+        { name: "Ab", email: "maria@example.com", password: "segredo1", confirmPassword: "segredo1" },
+        storage,
+        null,
+        localOpts
+      ),
+    /nome completo/i
+  );
+  await assert.rejects(
+    () =>
+      registerAccount(
+        { name: "Maria Silva", email: "invalido", password: "segredo1", confirmPassword: "segredo1" },
+        storage,
+        null,
+        localOpts
+      ),
+    /e-mail válido/i
+  );
+  await assert.rejects(
+    () =>
+      registerAccount(
+        { name: "Maria Silva", email: "maria@example.com", password: "123", confirmPassword: "123" },
+        storage,
+        null,
+        localOpts
+      ),
+    /pelo menos 6/i
+  );
+  await assert.rejects(
+    () =>
+      registerAccount(
+        { name: "Maria Silva", email: "maria@example.com", password: "segredo1", confirmPassword: "outra" },
+        storage,
+        null,
+        localOpts
+      ),
+    /não conferem/i
+  );
+
+  const maria = await registerAccount(
+    { name: "  Maria   Silva ", email: "Maria@Example.com", password: "segredo1", confirmPassword: "segredo1" },
+    storage,
+    { cep: "88010000", showAllStores: false, medications: [], enabledStores: {} },
+    localOpts
+  );
+  assert.equal(maria.name, "Maria Silva");
+  assert.equal(maria.email, "maria@example.com");
+  assert.equal(storage._raw.accounts.length, 1);
+  assert.notEqual(storage._raw.accounts[0].passwordHash, "segredo1");
+  assert.ok(
+    await verifyPassword(
+      "segredo1",
+      storage._raw.accounts[0].passwordHash,
+      storage._raw.accounts[0].passwordSalt,
+      storage._raw.accounts[0].iterations
+    )
+  );
+  assert.equal(storage._raw.cep, undefined);
+
+  const mariaData = await loadAccountData(
+    maria.id,
+    { cep: "88010000", showAllStores: false, medications: [], enabledStores: {} },
+    storage,
+    localOpts
+  );
+  assert.equal(mariaData.cep, "80540180");
+  assert.equal(mariaData.medications.length, 1);
+
+  // Impede cadastro duplicado ignorando maiúsculas/minúsculas
+  await assert.rejects(
+    () =>
+      registerAccount(
+        { name: "Outra Maria", email: "MARIA@example.com", password: "segredo2", confirmPassword: "segredo2" },
+        storage,
+        null,
+        localOpts
+      ),
+    /Já existe uma conta/
+  );
+
+  await saveAccountData(
+    maria.id,
+    {
+      cep: "80540180",
+      showAllStores: true,
+      medications: [createCustomMedication({ query: "losartana", dosageMg: "50" })],
+      enabledStores: { panvel: true },
+    },
+    storage,
+    localOpts
+  );
+
+  // Logout limpa sessão e lastResult
+  await storage.set({ lastResult: { cep: "80540180" } });
+  await logoutAccount(storage, localOpts);
+  assert.equal((await getAuthState(storage, localOpts)).currentAccount, null);
+  assert.equal(storage._raw.lastResult, undefined);
+
+  // Segunda conta não enxerga receita/CEP da primeira
+  const joao = await registerAccount(
+    { name: "João Souza", email: "joao@example.com", password: "outrasenha", confirmPassword: "outrasenha" },
+    storage,
+    { cep: "88010000", showAllStores: false, medications: createDefaultMedications(), enabledStores: {} },
+    localOpts
+  );
+  const joaoData = await loadAccountData(
+    joao.id,
+    { cep: "88010000", showAllStores: false, medications: [], enabledStores: {} },
+    storage,
+    localOpts
+  );
+  assert.equal(joaoData.cep, "88010000");
+  assert.equal(joaoData.medications.length, 8);
+
+  // Login com senha errada falha e login válido restaura conta
+  await assert.rejects(
+    () => loginAccount({ email: "maria@example.com", password: "errada" }, storage, localOpts),
+    /E-mail ou senha inválidos/
+  );
+  const mariaAgain = await loginAccount({ email: "maria@example.com", password: "segredo1" }, storage, localOpts);
+  assert.equal(mariaAgain.id, maria.id);
+  const reloadedMaria = await loadAccountData(
+    mariaAgain.id,
+    { cep: "88010000", showAllStores: false, medications: [], enabledStores: {} },
+    storage,
+    localOpts
+  );
+  assert.equal(reloadedMaria.medications[0].query, "losartana");
+
+  // Exclusão exige senha correta e remove conta + dados associados
+  await assert.rejects(() => deleteAccount(maria.id, "errada", storage, localOpts), /Senha incorreta/);
+  await deleteAccount(maria.id, "segredo1", storage, localOpts);
+  const authAfterDelete = await getAuthState(storage, localOpts);
+  assert.equal(authAfterDelete.currentAccount, null);
+  assert.equal(authAfterDelete.accounts.length, 1);
+  assert.equal(authAfterDelete.accounts[0].email, "joao@example.com");
+  assert.equal(storage._raw.accountStates[maria.id], undefined);
+});
+
+test("Supabase auth sincroniza conta e receita entre dispositivos, renova token e exclui conta via RPC", async () => {
+  assert.equal(isSupabaseConfigured({ url: "", anonKey: "" }), false);
+  assert.equal(isSupabaseConfigured({ url: "http://abc.supabase.co", anonKey: "key" }), false);
+  assert.equal(isSupabaseConfigured({ url: "https://SEU_PROJETO.supabase.co", anonKey: "key" }), false);
+
+  const supabaseConfig = { url: "https://proj.supabase.co", anonKey: "anon-public-key" };
+  assert.equal(isSupabaseConfigured(supabaseConfig), true);
+  assert.equal(getAuthMode(supabaseConfig), "supabase");
+
+  const cloudRows = new Map();
+  let requireEmailConfirm = false;
+  let tokenCounter = 0;
+
+  const mockFetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    const makeRes = (status, data) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => (data == null ? "" : JSON.stringify(data)),
+    });
+
+    if (url.endsWith("/auth/v1/signup")) {
+      if (requireEmailConfirm) {
+        return makeRes(200, { id: "uid_pending", email: body.email, user_metadata: body.data });
+      }
+      return makeRes(200, {
+        access_token: `tok_${++tokenCounter}`,
+        refresh_token: "ref_1",
+        expires_in: 3600,
+        user: {
+          id: "uid_1",
+          email: body.email,
+          user_metadata: body.data,
+          created_at: "2026-12-06T12:00:00Z",
+        },
+      });
+    }
+
+    if (url.includes("/auth/v1/token?grant_type=password")) {
+      if (body.password !== "SenhaForte1") {
+        return makeRes(400, { error_description: "Invalid login credentials" });
+      }
+      return makeRes(200, {
+        access_token: `tok_${++tokenCounter}`,
+        refresh_token: "ref_2",
+        expires_in: 3600,
+        user: {
+          id: "uid_1",
+          email: body.email,
+          user_metadata: { full_name: "Vitor Paz" },
+          created_at: "2026-12-06T12:00:00Z",
+        },
+      });
+    }
+
+    if (url.includes("/auth/v1/token?grant_type=refresh_token")) {
+      return makeRes(200, {
+        access_token: `tok_${++tokenCounter}`,
+        refresh_token: "ref_3",
+        expires_in: 3600,
+        user: {
+          id: "uid_1",
+          email: "vitor@example.com",
+          user_metadata: { full_name: "Vitor Paz" },
+          created_at: "2026-12-06T12:00:00Z",
+        },
+      });
+    }
+
+    if (url.endsWith("/auth/v1/logout")) return makeRes(204, null);
+    if (url.endsWith("/auth/v1/recover")) return makeRes(200, {});
+
+    if (url.includes("/rest/v1/user_states") && init.method === "POST") {
+      cloudRows.set(body.user_id, body);
+      return makeRes(201, null);
+    }
+
+    if (url.includes("/rest/v1/user_states") && (!init.method || init.method === "GET")) {
+      const row = cloudRows.get("uid_1");
+      return makeRes(200, row ? [row] : []);
+    }
+
+    if (url.endsWith("/rest/v1/rpc/delete_own_account")) {
+      cloudRows.delete("uid_1");
+      return makeRes(204, null);
+    }
+
+    return makeRes(404, { message: "Not found" });
+  };
+
+  const device1 = createMemoryStorage();
+  const opts = { supabaseConfig, fetchImpl: mockFetch };
+
+  const created = await registerAccount(
+    { name: "Vitor Paz", email: "vitor@example.com", password: "SenhaForte1", confirmPassword: "SenhaForte1" },
+    device1,
+    { cep: "80540180", showAllStores: false, medications: [{ key: "rosu_20", query: "rosuvastatina" }], enabledStores: { panvel: true } },
+    opts
+  );
+  assert.equal(created.id, "uid_1");
+  assert.equal(created.needsEmailConfirmation, false);
+
+  await saveAccountData(
+    created.id,
+    {
+      cep: "80540180",
+      showAllStores: true,
+      medications: [{ key: "los_25", query: "losartana" }],
+      enabledStores: { panvel: true },
+    },
+    device1,
+    opts
+  );
+
+  // Outro dispositivo (storage totalmente vazio) faz login e baixa a receita sincronizada
+  const device2 = createMemoryStorage();
+  const loggedInDevice2 = await loginAccount(
+    { email: "vitor@example.com", password: "SenhaForte1" },
+    device2,
+    opts
+  );
+  assert.equal(loggedInDevice2.id, "uid_1");
+  const syncedData = await loadAccountData(
+    loggedInDevice2.id,
+    { cep: "88010000", showAllStores: false, medications: [], enabledStores: {} },
+    device2,
+    opts
+  );
+  assert.equal(syncedData.cep, "80540180");
+  assert.equal(syncedData.showAllStores, true);
+  assert.equal(syncedData.medications[0].query, "losartana");
+
+  // Token expirado renova automaticamente
+  device2._raw.supabaseSession.expiresAt = Date.now() - 5000;
+  const refreshedState = await getAuthState(device2, opts);
+  assert.equal(refreshedState.currentAccount.id, "uid_1");
+  assert.equal(device2._raw.supabaseSession.refreshToken, "ref_3");
+
+  // Reset de senha e exclusão de conta
+  await requestPasswordReset("vitor@example.com", opts);
+  await assert.rejects(() => deleteAccount("uid_1", "Errada", device2, opts), /Senha incorreta/);
+  await deleteAccount("uid_1", "SenhaForte1", device2, opts);
+  assert.equal((await getAuthState(device2, opts)).currentAccount, null);
+  assert.equal(cloudRows.size, 0);
+
+  // Cadastro com confirmação de e-mail pendente
+  requireEmailConfirm = true;
+  const pending = await registerAccount(
+    { name: "Ana Lima", email: "ana@example.com", password: "SenhaForte1", confirmPassword: "SenhaForte1" },
+    createMemoryStorage(),
+    null,
+    opts
+  );
+  assert.equal(pending.needsEmailConfirmation, true);
+});
+
+test("tela de login/cadastro e proteção de sessão no Side Panel e Relatório estão consistentes", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  const schemaSql = fs.readFileSync(path.join(ROOT, "supabase/schema.sql"), "utf8");
+  const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
+  const sidepanelJs = fs.readFileSync(path.join(ROOT, "sidepanel/app.js"), "utf8");
+  const reportJs = fs.readFileSync(path.join(ROOT, "report/report.js"), "utf8");
+
+  assert.ok(!manifest.host_permissions.includes("https://*.supabase.co/*"));
+  assert.ok(manifest.host_permissions.some((h) => /^https:\/\/[a-z0-9-]+\.supabase\.co\/\*$/i.test(h)));
+  assert.match(schemaSql, /enable row level security/i);
+  assert.match(schemaSql, /grant select, insert, update, delete on table public\.user_states to authenticated/i);
+  assert.match(schemaSql, /delete_own_account/);
+  assert.match(schemaSql, /least\(20,/i);
+  assert.match(schemaSql, /radius_km/);
+  assert.doesNotMatch(sidepanelHtml, /Compara[çc][õo]es ilimitadas/i);
+  assert.doesNotMatch(sidepanelJs, /Compara[çc][õo]es ilimitadas/i);
+
+  assert.match(sidepanelHtml, /id="auth-view"/);
+  assert.match(sidepanelHtml, /id="app-view"[^>]*is-hidden/);
+  assert.match(sidepanelHtml, /id="auth-signup-form"/);
+  assert.match(sidepanelHtml, /id="auth-login-form"/);
+  assert.match(sidepanelHtml, /id="auth-forgot-btn"/);
+  assert.match(sidepanelHtml, /id="logout-btn"/);
+  assert.match(sidepanelHtml, /id="delete-account-form"/);
+
+  const idRefs = [...sidepanelJs.matchAll(/document\.getElementById\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(idRefs.length >= 43);
+  for (const id of idRefs) {
+    assert.ok(sidepanelHtml.includes(`id="${id}"`), `Falta elemento #${id} em sidepanel/index.html`);
+  }
+
+  assert.match(reportJs, /getAuthState/);
+  assert.match(reportJs, /lastResult\.accountId/);
+  assert.ok(manifest.host_permissions.includes("https://cep.awesomeapi.com.br/*"));
+  assert.ok(manifest.host_permissions.includes("https://nominatim.openstreetmap.org/*"));
+  assert.ok(manifest.host_permissions.includes("https://photon.komoot.io/*"));
+  assert.match(sidepanelHtml, /id="radius-select"/);
+  assert.match(sidepanelHtml, /id="radius-note"/);
+  assert.match(sidepanelHtml, /id="toggle-rx-btn"[^>]*aria-expanded="false"/);
+  assert.match(sidepanelHtml, /id="toggle-add-btn"[^>]*aria-expanded="false"/);
+  assert.match(sidepanelJs, /setPrescriptionDrawer/);
+});
+
+test("filtro por raio de distância (km) geocodifica CEP, mapeia redes próximas e exibe no relatório", async () => {
+  clearRadiusCaches();
+  assert.equal(matchStoreIdFromPharmacyName("Panvel Farmácias"), "panvel");
+  assert.equal(matchStoreIdFromPharmacyName("Droga Raia"), "drogaraia");
+  assert.equal(matchStoreIdFromPharmacyName("Farmácia Preço Popular"), "precopopular");
+  assert.equal(matchStoreIdFromPharmacyName("Farmácia da Bia"), null);
+  assert.equal(formatDistanceKm(0.42), "420 m");
+  assert.equal(formatDistanceKm(4.64), "4,6 km");
+  assert.ok(haversineDistanceKm(-27.70258, -48.51811, -27.70258, -48.51811) < 0.001);
+
+  const mockFetch = async (url) => {
+    if (url.includes("cep.awesomeapi.com.br/json/88064074")) {
+      return {
+        ok: true,
+        json: async () => ({
+          cep: "88064074",
+          lat: "-27.70258",
+          lng: "-48.51811",
+          city: "Florianópolis",
+          district: "Ribeirão da Ilha",
+          state: "SC",
+          address: "Rua Timbaúba do Ribeirão",
+        }),
+      };
+    }
+    if (url.includes("nominatim.openstreetmap.org/search")) {
+      return {
+        ok: true,
+        json: async () => [
+          { name: "Farmácia da Bia", display_name: "Farmácia da Bia, Ribeirão da Ilha", lat: "-27.7050", lon: "-48.5083" },
+          { name: "Farmácia São João", display_name: "Farmácia São João, Campeche", lat: "-27.6638", lon: "-48.5355" },
+          { name: "Panvel Farmácias", display_name: "Panvel Farmácias, Rio Tavares", lat: "-27.6520", lon: "-48.4910" },
+        ],
+      };
+    }
+    if (url.includes("photon.komoot.io")) {
+      return {
+        ok: true,
+        json: async () => ({
+          features: [
+            {
+              geometry: { coordinates: [-48.5083, -27.7050] },
+              properties: { name: "Farmácia da Bia", city: "Florianópolis" },
+            },
+          ],
+        }),
+      };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+
+  const { stores: regional } = getStoresForCep(ALL_STORES, "88064074", false);
+
+  assert.ok(!RADIUS_OPTIONS_KM.includes(0));
+  assert.equal(normalizeRadiusKm(0), DEFAULT_RADIUS_KM);
+  const indexHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
+  assert.doesNotMatch(indexHtml, /<option value="0">/);
+  assert.doesNotMatch(indexHtml, /Sem limite<\/option>/);
+
+  const within2Km = await filterStoresByRadius(regional, "88064074", 2, mockFetch);
+  assert.equal(within2Km.stores.length, 0);
+  assert.equal(within2Km.unmappedNearby[0].name, "Farmácia da Bia");
+  assert.equal(within2Km.excludedStores.length, regional.length);
+
+  const within5Km = await filterStoresByRadius(regional, "88064074", 5, mockFetch);
+  assert.deepEqual(
+    within5Km.stores.map((s) => s.id),
+    ["saojoao"]
+  );
+  assert.equal(within5Km.distancesByStoreId.saojoao.formattedDistance, "4,6 km");
+
+  const meds = [createCustomMedication({ query: "losartana", dosageMg: "50" })];
+  const html = buildComparisonHtml(
+    meds,
+    { "Farmácias São João": { [meds[0].key]: { store: "Farmácias São João", price: 12.5, seller: "sjdigital0577", sellerName: "CURITIBA 2 - 88212113056318 - 0577", source: "vtex-simulation", availabilityVerified: true, productName: "Losartana 50mg", url: "https://saojoao.example" } } },
+    "88064074",
+    new Date("2026-12-06T22:00:00Z"),
+    [],
+    { radiusKm: 5, storeDistances: { "Farmácias São João": "4,6 km" } }
+  );
+  assert.match(html, /até 5 km/);
+  assert.match(html, /~4,6 km/);
+  assert.match(html, /Sem PBM/);
+  assert.match(html, /CEP • filial CURITIBA 2/);
+  assert.doesNotMatch(html, /\bVTEX\b/i);
+});
+
+function createMemoryLocalStorage() {
+  const map = new Map();
+  return {
+    getItem(k) {
+      return map.has(k) ? map.get(k) : null;
+    },
+    setItem(k, v) {
+      map.set(k, String(v));
+    },
+    removeItem(k) {
+      map.delete(k);
+    },
+  };
+}
+
+test("freemium bloqueia >3 remédios no teste grátis, impede burla por novo e-mail/limpeza parcial e libera vitalício R$30", async () => {
+  const storage = createMemoryStorage();
+  const localStorage = createMemoryLocalStorage();
+  const localDeps = { storage, localStorage, indexedDB: null, supabaseConfig: { url: "", anonKey: "" } };
+
+  // 1. Primeiro acesso: permite até 3 medicamentos, bloqueia 4+ sem gastar o teste
+  const fourMeds = await checkComparisonEligibility("acc_1", 4, localDeps);
+  assert.equal(fourMeds.allowed, false);
+  assert.equal(fourMeds.reason, "too_many_meds");
+  assert.match(fourMeds.message, /R\$ 30,00/);
+
+  const threeMeds = await checkComparisonEligibility("acc_1", 3, localDeps);
+  assert.equal(threeMeds.allowed, true);
+  assert.equal(threeMeds.reason, "free_trial");
+
+  // 2. Consome a 1ª comparação gratuita
+  await consumeFreeTrial("acc_1", localDeps);
+
+  // 3. Mesmo criando OUTRA conta (acc_2) com novo e-mail no mesmo navegador, continua bloqueado!
+  const newEmailSameBrowser = await checkComparisonEligibility("acc_2", 1, localDeps);
+  assert.equal(newEmailSameBrowser.allowed, false);
+  assert.equal(newEmailSameBrowser.reason, "trial_exhausted");
+
+  // 4. Mesmo apagando chrome.storage.local (ex.: reset), espelho do localStorage restaura a trava
+  await storage.remove("feDeviceTrial");
+  const healed = await readBrowserTrialState(localDeps);
+  assert.equal(healed.freeTrialUsed, true);
+  assert.equal((await checkComparisonEligibility("acc_3", 1, localDeps)).allowed, false);
+
+  // 5. Modo Supabase: bloqueia via device_trials no servidor e libera Vitalício com código de ativação
+  const supaStorage = createMemoryStorage({
+    supabaseSession: { accessToken: "jwt_1", user: { id: "uid_1" } },
+  });
+  let remotePlan = "free";
+  let remoteTrialUsed = false;
+  const supaFetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (url.endsWith("/rest/v1/rpc/get_my_entitlement")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ plan: remotePlan, free_comparisons_used: remoteTrialUsed ? 1 : 0, device_trial_used: remoteTrialUsed }),
+      };
+    }
+    if (url.endsWith("/rest/v1/rpc/redeem_activation_code")) {
+      if (body.p_code !== "VITALICIO30") {
+        return { ok: false, status: 400, text: async () => JSON.stringify({ message: "Código de ativação inválido ou já utilizado." }) };
+      }
+      remotePlan = "lifetime";
+      return { ok: true, status: 204, text: async () => "" };
+    }
+    return { ok: true, status: 204, text: async () => "" };
+  };
+  const supaDeps = {
+    storage: supaStorage,
+    localStorage: createMemoryLocalStorage(),
+    indexedDB: null,
+    supabaseConfig: { url: "https://proj.supabase.co", anonKey: "sb_publishable_x" },
+    fetchImpl: supaFetch,
+  };
+
+  remoteTrialUsed = true;
+  assert.equal((await checkComparisonEligibility("uid_1", 1, supaDeps)).allowed, false);
+
+  await assert.rejects(() => redeemActivationCode("uid_1", "ERRADO", supaDeps), /inválido/);
+  const activated = await redeemActivationCode("uid_1", "vitalicio30", supaDeps);
+  assert.equal(activated.isLifetime, true);
+  assert.equal((await getEntitlementState("uid_1", supaDeps)).plan, "lifetime");
+
+  const unlockedCheck = await checkComparisonEligibility("uid_1", 12, supaDeps);
+  assert.equal(unlockedCheck.allowed, true);
+  assert.equal(unlockedCheck.reason, "lifetime");
+
+  // Verifica cota mensal de uso justo (20 comparações/mês) e renovação no mês seguinte
+  let remoteMonthlyUsed = 19;
+  let remoteMonth = getCurrentMonthKey(new Date("2026-12-06T12:00:00Z"));
+  const quotaDeps = {
+    ...supaDeps,
+    now: new Date("2026-12-06T12:00:00Z"),
+    fetchImpl: async (url) => {
+      if (url.endsWith("/rest/v1/rpc/get_my_entitlement")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            plan: "lifetime",
+            free_comparisons_used: 1,
+            device_trial_used: true,
+            monthly_period: remoteMonth,
+            monthly_comparisons_used: remoteMonthlyUsed,
+          }),
+        };
+      }
+      if (url.endsWith("/rest/v1/rpc/consume_lifetime_comparison")) {
+        if (remoteMonthlyUsed >= 20) {
+          return { ok: false, status: 400, json: async () => ({ message: "Limite mensal atingido" }) };
+        }
+        remoteMonthlyUsed += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ monthly_period: remoteMonth, monthly_comparisons_used: remoteMonthlyUsed }),
+        };
+      }
+      return { ok: true, status: 204, text: async () => "" };
+    },
+  };
+
+  const before20 = await checkComparisonEligibility("uid_1", 10, quotaDeps);
+  assert.equal(before20.allowed, true);
+  assert.equal(before20.entitlement.remainingMonthlyComparisons, 1);
+
+  const after20 = await consumeLifetimeComparison("uid_1", quotaDeps);
+  assert.equal(after20.monthlyComparisonsUsed, 20);
+  assert.equal(after20.monthlyLimitReached, true);
+
+  const blockedMonth = await checkComparisonEligibility("uid_1", 2, quotaDeps);
+  assert.equal(blockedMonth.allowed, false);
+  assert.equal(blockedMonth.reason, "monthly_limit_reached");
+  assert.match(blockedMonth.message, /20 comparações/);
+
+  // No mês seguinte (janeiro), renova automaticamente para 0/20
+  const nextMonthDeps = { ...quotaDeps, now: new Date("2027-01-01T12:00:00Z") };
+  const renewed = await checkComparisonEligibility("uid_1", 8, nextMonthDeps);
+  assert.equal(renewed.allowed, true);
+  assert.equal(renewed.entitlement.monthlyComparisonsUsed, 0);
+
+  // Verifica elementos HTML, JS e SQL do paywall e cota mensal
+  const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
+  const schemaSql = fs.readFileSync(path.join(ROOT, "supabase/schema.sql"), "utf8");
+  assert.match(sidepanelHtml, /id="paywall-card"/);
+  assert.match(sidepanelHtml, /id="paywall-checkout-btn"/);
+  assert.match(sidepanelHtml, /id="activation-code-form"/);
+  assert.match(sidepanelHtml, /R\$ 30,00/);
+  assert.match(schemaSql, /user_entitlements/);
+  assert.match(schemaSql, /device_trials/);
+  assert.match(schemaSql, /redeem_activation_code/);
+  assert.match(schemaSql, /consume_lifetime_comparison/);
+});
+
+test("classifica e sinaliza medicamentos do Programa Farmácia Popular no catálogo e no relatório", () => {
+  const los50 = classifyMedicationSus({ label: "Losartana 50mg 30cp" });
+  assert.equal(los50.inFarmaciaPopular, true);
+  assert.equal(los50.farmaciaPopularStatus, "exact");
+  assert.equal(los50.farmaciaPopularBadge, "Farmácia Popular • Gratuito");
+
+  const los25 = classifyMedicationSus({ label: "Losartana 25mg 30cp" });
+  assert.equal(los25.inFarmaciaPopular, true);
+  assert.equal(los25.farmaciaPopularStatus, "variant");
+  assert.match(los25.farmaciaPopularBadge, /Conferir dose/);
+
+  const metXr500 = classifyMedicationSus({ label: "Metformina XR 500mg 30cp" });
+  assert.equal(metXr500.inFarmaciaPopular, true);
+  assert.equal(metXr500.farmaciaPopularStatus, "exact");
+
+  const dapa10 = classifyMedicationSus({ label: "Dapagliflozina 10mg 30cp" });
+  assert.equal(dapa10.inFarmaciaPopular, true);
+  assert.equal(dapa10.farmaciaPopularStatus, "exact");
+  assert.equal(dapa10.inAltoCusto, true);
+
+  const omep = classifyMedicationSus({ label: "Omeprazol 20mg 30cps" });
+  assert.equal(omep.inSus, true);
+  assert.equal(omep.inFarmaciaPopular, false);
+
+  const meds = [
+    createCustomMedication({ query: "losartana", dosageMg: "50" }),
+    createCustomMedication({ query: "dapagliflozina", dosageMg: "10" }),
+    createCustomMedication({ query: "rosuvastatina", dosageMg: "20" }),
+  ];
+  const html = buildComparisonHtml(meds, {}, "80540-180");
+  assert.match(html, /Farmácia Popular \(Gratuito\)/);
+  assert.match(html, /Farmácia Popular • Gratuito/);
+  assert.match(html, /data-fp="1"/);
+  assert.match(html, /value="fp"/);
+});
+
+test("Mercado Pago checkout via Edge Function e fallback para checkoutUrl funcionam com segurança", async () => {
+  const storage = createMemoryStorage({
+    supabaseSession: { accessToken: "jwt_mp", user: { id: "uid_mp" } },
+  });
+  let seenAuth = "";
+  const mockFetch = async (url, init = {}) => {
+    seenAuth = init.headers?.Authorization || "";
+    if (url.endsWith("/functions/v1/create-mp-checkout")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          url: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123",
+          preferenceId: "pref_123",
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const res = await startMercadoPagoCheckout("uid_mp", {
+    storage,
+    supabaseConfig: { url: "https://proj.supabase.co", anonKey: "sb_publishable_x" },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(seenAuth, "Bearer jwt_mp");
+  assert.equal(res.alreadyLifetime, false);
+  assert.equal(res.url, "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123");
+
+  // Fallback para link fixo mpago.la se Edge Function retornar 404
+  const fallbackRes = await startMercadoPagoCheckout("uid_mp", {
+    storage,
+    supabaseConfig: { url: "https://proj.supabase.co", anonKey: "sb_publishable_x" },
+    checkoutUrl: "https://mpago.la/2Exemplo",
+    fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+  });
+  assert.equal(fallbackRes.url, "https://mpago.la/2Exemplo");
+
+  const createFn = fs.readFileSync(path.join(ROOT, "supabase/functions/create-mp-checkout/index.ts"), "utf8");
+  const webhookFn = fs.readFileSync(path.join(ROOT, "supabase/functions/mp-webhook/index.ts"), "utf8");
+  assert.match(createFn, /api\.mercadopago\.com\/checkout\/preferences/);
+  assert.match(createFn, /unit_price:\s*30/);
+  assert.match(webhookFn, /api\.mercadopago\.com\/v1\/payments/);
+  assert.match(webhookFn, /plan:\s*"lifetime"/);
+});
+
+test("Sidepanel possui área discreta para cupom vitalício integrada ao fluxo de resgate", () => {
+  const html = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
+  const appJs = fs.readFileSync(path.join(ROOT, "sidepanel/app.js"), "utf8");
+  const schemaSql = fs.readFileSync(path.join(ROOT, "supabase/schema.sql"), "utf8");
+  assert.match(schemaSql, /max_uses integer not null default 1/);
+  assert.match(schemaSql, /expires_at timestamptz/);
+  assert.match(html, /id="coupon-footer"/);
+  assert.match(html, /id="discreet-coupon-btn"[^>]*>Tenho um cupom</);
+  assert.match(html, /id="discreet-coupon-form"/);
+  assert.match(html, /id="discreet-coupon-input"/);
+  assert.match(html, /id="paywall-toggle-code-btn"[^>]*>Tenho um cupom</);
+  assert.match(appJs, /bindCouponForm/);
+  assert.match(appJs, /discreetCouponForm/);
+});
+
+test("conformidade Chrome Web Store: lista inicial vazia para novos usuários, refresh de JWT no freemium e privacy completa", async () => {
+  const starter = createStarterMedications();
+  assert.deepEqual(starter, []);
+
+  // Refresh automático de JWT expirado antes de consultar entitlement no freemium
+  const expiredStorage = createMemoryStorage({
+    supabaseSession: {
+      accessToken: "jwt_expirado",
+      refreshToken: "ref_ok",
+      expiresAt: Date.now() - 5000,
+      user: { id: "uid_ref", name: "Teste", email: "t@exemplo.com", createdAt: "" },
+    },
+  });
+  let seenAuth = "";
+  const refreshFetch = async (url, init = {}) => {
+    if (url.includes("/auth/v1/token?grant_type=refresh_token")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            access_token: "jwt_novo",
+            refresh_token: "ref_novo",
+            expires_in: 3600,
+            user: { id: "uid_ref", email: "t@exemplo.com", user_metadata: { full_name: "Teste" } },
+          }),
+      };
+    }
+    if (url.endsWith("/rest/v1/rpc/get_my_entitlement")) {
+      seenAuth = init.headers?.Authorization || "";
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          plan: "lifetime",
+          free_comparisons_used: 0,
+          device_trial_used: false,
+          monthly_period: getCurrentMonthKey(),
+          monthly_comparisons_used: 2,
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const ent = await getEntitlementState("uid_ref", {
+    storage: expiredStorage,
+    localStorage: createMemoryLocalStorage(),
+    indexedDB: null,
+    supabaseConfig: { url: "https://proj.supabase.co", anonKey: "sb_publishable_x" },
+    fetchImpl: refreshFetch,
+  });
+  assert.equal(seenAuth, "Bearer jwt_novo");
+  assert.equal(ent.isLifetime, true);
+  assert.equal(ent.monthlyComparisonsUsed, 2);
+
+  const privacyHtml = fs.readFileSync(path.join(ROOT, "privacy.html"), "utf8");
+  assert.match(privacyHtml, /localStorage/);
+  assert.match(privacyHtml, /IndexedDB/);
+  assert.match(privacyHtml, /Mercado Pago/);
+  assert.match(privacyHtml, /Limited Use/i);
+
+  const webhookFn = fs.readFileSync(path.join(ROOT, "supabase/functions/mp-webhook/index.ts"), "utf8");
+  assert.match(webhookFn, /dataId\.toLowerCase\(\)/);
+});
+
+test("classifica medicamentos da REMUME municipal por CEP e fallback nacional no catálogo e no relatório", () => {
+  assert.equal(resolveRemumeMunicipality("01310-000")?.label, "São Paulo (SP)");
+  assert.equal(resolveRemumeMunicipality("80010-000")?.label, "Curitiba (PR)");
+  assert.equal(resolveRemumeMunicipality("86010-000"), null);
+
+  const sertSp = classifyMedicationSus({ label: "Sertralina 50mg 30cp" }, { cep: "01310-000" });
+  assert.equal(sertSp.inSus, false);
+  assert.equal(sertSp.inRemume, true);
+  assert.equal(sertSp.remumeStatus, "city");
+  assert.equal(sertSp.remumeBadge, "REMUME São Paulo (SP)");
+
+  const sertInterior = classifyMedicationSus({ label: "Sertralina 50mg 30cp" }, { cep: "86010-000" });
+  assert.equal(sertInterior.inRemume, true);
+  assert.equal(sertInterior.remumeStatus, "common");
+  assert.match(sertInterior.remumeBadge, /Comum na REMUME/);
+
+  const escCwb = classifyMedicationSus({ label: "Escitalopram 10mg 30cp" }, { cep: "80010-000" });
+  assert.equal(escCwb.inRemume, true);
+  assert.equal(escCwb.remumeStatus, "city");
+  assert.equal(escCwb.remumeBadge, "REMUME Curitiba (PR)");
+
+  const escOut = classifyMedicationSus({ label: "Escitalopram 10mg 30cp" }, { cep: "86010-000" });
+  assert.equal(escOut.inRemume, true);
+  assert.equal(escOut.remumeStatus, "common");
+  assert.match(escOut.remumeBadge, /Possível na REMUME/);
+
+  const amox = classifyMedicationSus({ label: "Amoxicilina 500mg 21cp" }, { cep: "88010-000" });
+  assert.equal(amox.inSus, true);
+  assert.equal(amox.inRemume, true);
+  assert.equal(amox.remumeStatus, "city");
+
+  const dipirona = classifyMedicationSus({ label: "Dipirona 500mg 20cp" }, { cep: "30130-000" });
+  assert.equal(dipirona.inSus, true);
+  assert.equal(dipirona.status, "exact");
+  assert.equal(dipirona.remumeCity, "Belo Horizonte (MG)");
+
+  const html = buildComparisonHtml(
+    [
+      createCustomMedication({ query: "sertralina", dosageMg: "50", expectedCount: "30" }),
+      createCustomMedication({ query: "losartana", dosageMg: "50", expectedCount: "30" }),
+    ],
+    {},
+    "01310-000"
+  );
+  assert.match(html, /REMUME · São Paulo \(SP\)/);
+  assert.match(html, /value="remume"/);
+  assert.match(html, /data-remume="1"/);
+});
+
+test("medicamentos combinados (Diprospan, Losartana+HCTZ, Amoxicilina+Clavulanato) são aceitos e casados sem confundir com simples", () => {
+  const diprospan = createCustomMedication({
+    query: "Diprospan",
+    dosageMg: "5mg + 2mg/ml",
+    expectedCount: "1ml",
+  });
+  assert.equal(diprospan.isCombination, true);
+  assert.equal(diprospan.expectedVolumeMl, 1);
+  assert.ok(matchesSpec("Diprospan 5mg + 2mg/ml Suspensão Injetável c/ 1 Ampola 1ml", diprospan));
+  assert.ok(matchesSpec("Diprospan 5mg/ml + 2mg/ml 1 Seringa Preenchida 1ml", diprospan));
+  assert.ok(matchesSpec("Diprospan 5+2mg/ml 1ml", diprospan));
+  assert.ok(!matchesSpec("Diprospan 5mg + 2mg/ml Suspensão Injetável 2ml", diprospan));
+  assert.ok(!matchesSpec("Betametasona 0,5mg 20 comprimidos", diprospan));
+
+  const diprospanSemDose = createCustomMedication({
+    query: "Diprospan",
+    expectedCount: "1 ampola",
+  });
+  assert.equal(diprospanSemDose.isCombination, true);
+  assert.ok(matchesSpec("Diprospan 5mg + 2mg/ml Suspensão Injetável c/ 1 Ampola 1ml", diprospanSemDose));
+  assert.ok(!matchesSpec("Diprospan 0,5mg 20 comprimidos", diprospanSemDose));
+
+  const losHct = createCustomMedication({
+    query: "Losartana + Hidroclorotiazida",
+    dosageMg: "50/12,5mg",
+    expectedCount: "30cp",
+  });
+  assert.equal(losHct.isCombination, true);
+  assert.ok(matchesSpec("Losartana Potássica 50mg + Hidroclorotiazida 12,5mg 30 Comprimidos", losHct));
+  assert.ok(matchesSpec("Losartana + Hidroclorotiazida 50/12,5mg EMS 30cp", losHct));
+  assert.ok(!matchesSpec("Losartana Potássica 50mg 30 Comprimidos", losHct));
+  assert.ok(!matchesSpec("Losartana + Hidroclorotiazida 100mg + 25mg 30 Comprimidos", losHct));
+  assert.equal(losHct.susInfo.inFarmaciaPopular, false);
+
+  const rxWarnings = [];
+  const parsed = parsePrescriptionText([
+    "1. Diprospan 5mg + 2mg/ml suspensão injetável c/ 1 ampola 1ml",
+    "2. Amoxicilina + Clavulanato 500mg + 125mg c/ 15cp",
+  ].join("\n"), rxWarnings);
+  assert.equal(rxWarnings.length, 0);
+  assert.equal(parsed.length, 2);
+  assert.ok(matchesSpec("Diprospan 5mg/ml + 2mg/ml 1 Ampola 1ml", parsed[0]));
+  assert.ok(matchesSpec("Amoxicilina 500mg + Clavulanato de Potássio 125mg 15 Comprimidos", parsed[1]));
+  assert.equal(parsed[1].susInfo.inSus, true);
+});
+
+test("Rivotril GOTAS 2,5mg/ml 20ml casa variações reais de farmácias sem aceitar comprimidos ou volumes errados", () => {
+  const variants = [
+    createCustomMedication({
+      query: "Rivotril",
+      form: "GOTAS",
+      dosageMg: "2,5mg/ml",
+      expectedCount: "20ml",
+    }),
+    createCustomMedication({
+      query: "Rivotril GOTAS",
+      dosageMg: "2,5mg/ml",
+      expectedCount: "20ml",
+    }),
+    createCustomMedication({
+      query: "Rivotril GOTAS 2,5mg/ml 20ml",
+    }),
+    ...parsePrescriptionText("Rivotril GOTAS 2,5mg/ml 20ml", []),
+  ];
+
+  const realStoreTitles = [
+    "Rivotril Clonazepam 2,5mg Gotas 20ml Roche",
+    "Rivotril Suspensão Oral 20ml RIVOTRIL 2,5MG 20ML GOTAS BIOPAS (B1)",
+    "Rivotril 2,5mg Biopas Solução Oral 20ml",
+    "Rivotril Clonazepam 2,5mg/ml Roche 20ml",
+    "Rivotril 2,5mg/ml Solução Oral 20ml",
+    "Rivotril 2,5mg/ml Solução Oral Gotas 20ml",
+    "Rivotril 20ml B1 RIVOTRIL 20 mililitro(s)",
+  ];
+
+  const rejectedTitles = [
+    "Rivotril 2mg 30 Comprimidos",
+    "Rivotril 2,5mg 30 Comprimidos",
+    "Rivotril 0,25mg 30 Comprimidos Sublinguais",
+    "Rivotril 2,5mg/ml Solução Oral 10ml",
+    "Rivotril 5mg/ml Gotas 20ml",
+    "Rivotril 2mg Gotas 20ml",
+  ];
+
+  for (const spec of variants) {
+    assert.equal(spec.browserQuery, "rivotril 2,5");
+    for (const title of realStoreTitles) {
+      assert.ok(matchesSpec(title, spec), `Esperava casar "${title}" com "${spec.label}"`);
+    }
+    for (const bad of rejectedTitles) {
+      assert.ok(!matchesSpec(bad, spec), `Não deveria casar "${bad}" com "${spec.label}"`);
+    }
+  }
+
+  const dropOnlySpec = createCustomMedication({
+    query: "Dipirona",
+    form: "GOTAS",
+  });
+  assert.ok(matchesSpec("Dipirona Sódica 500mg/ml Gotas 20ml", dropOnlySpec));
+  assert.ok(!matchesSpec("Dipirona Sódica 500mg 20 Comprimidos", dropOnlySpec));
 });

@@ -1,43 +1,240 @@
-# FarmaEconomia — Extensão Chrome (Comparador de Receitas)
+<div align="center">
 
-Extensão **Chrome Manifest V3** para comparar o preço da sua receita inteira por CEP entre grandes redes de farmácias do Brasil, aproveitando a **sessão já logada no seu Chrome** (descontos de laboratório / PBM) e exibindo **automaticamente** quais itens constam no **SUS**, na **RENAME** e no **Alto Custo (CEAF)**.
+<img src="icons/icon128.png" alt="Logo EconoFarma" width="88" height="88" />
 
-## Funcionalidades
+# EconoFarma — Comparador de Preços de Medicamentos (Chrome MV3)
 
-- **Painel Lateral (Side Panel MV3) com receita editável:** já vem pré-carregado com os 8 medicamentos de referência (com opção de ativar/desativar itens, alterar quantidades de caixas, zerar a lista ou adicionar novos medicamentos com dosagem, forma farmacêutica, embalagem e laboratório preferido).
-- **Upload de Receita Digital (PDF ou Imagem c/ QR Code):** leia localmente PDFs digitais (Memed, CFM, etc.) e imagens com QR Code via `BarcodeDetector` nativo do Chrome — sem enviar dados de saúde para servidores externos — com extração automática dos medicamentos e classificação no SUS.
-- **Classificação automática SUS / RENAME / Alto Custo (sem seleção manual):** ao final da comparação (tanto no Painel Lateral quanto no HTML exportado), a extensão agrupa automaticamente cada item em:
-  - **SUS • RENAME Básica (UBS)** *(ex.: Lítio 300mg, Ácido Valproico/Valproato, Fluoxetina, Carbamazepina, Levodopa, Amitriptilina etc.)*
-  - **Alto Custo • CEAF / RENAME** *(ex.: Pramipexol via CEAF/Parkinson, Quetiapina, Olanzapina, Risperidona, Clozapina, Lamotrigina, Topiramato, Levetiracetam etc.)*
-  - **Fora da RENAME / Alto Custo** *(ex.: Aripiprazol, Venlafaxina, Duloxetina, Pregabalina, Sertralina etc.)*
-- **Seleção dinâmica de redes pelo CEP:** ao informar o CEP (ex.: `80010-000` Curitiba/PR, `88010-000` Florianópolis/SC, `01310-000` São Paulo/SP, `20040-002` Rio de Janeiro/RJ, `30130-000` Belo Horizonte/MG), a extensão exibe automaticamente as redes atuantes naquela UF/região:
-  - **APIs regionais VTEX em paralelo:** Drogarias Pacheco, Drogaria São Paulo, Drogaria Catarinense, Preço Popular, Farmácias São João, Drogaria Venancio, Farmácia Indiana, Extrafarma e Pague Menos.
-  - **Abas logadas do seu Chrome (PBM / CPF):** Farmácias Nissei, Panvel, Droga Raia, Drogasil e Drogaria Araujo.
-- **Correspondência exata de embalagem, dosagem e laboratório:** bloqueia falsos positivos (ex.: caixa com 30 cps no lugar de 60 cps, promoções de `"60%"` / `"60 min"`, e respeita marca exigida como **Medley** na Pregabalina 150mg).
-- **Relatório Completo + Exportação em PDF/HTML:** ao concluir a busca (com aviso sonoro suave), o painel lateral habilita os botões **Abrir Comparativo Completo ↗** e **Exportar PDF** (também é possível baixar o `.html` autocontido no topo do relatório).
+**Compare toda a sua receita médica por CEP em até 14 redes de farmácias do Brasil, aproveite preços com seu PBM/CPF logado e identifique automaticamente medicamentos gratuitos pelo SUS.**
 
-## Como instalar no Chrome (Zero Build)
+[![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0d9488?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm)
+[![Versão](https://img.shields.io/badge/Versão-1.0.2-0f766e?style=flat-square)](manifest.json)
+[![Testes](https://img.shields.io/badge/Testes-42%20passando%20(node%3Atest)-10b981?style=flat-square)](tests/extension.test.js)
+[![Licença](https://img.shields.io/badge/Licença-Apache--2.0-334155?style=flat-square)](LICENSE)
 
-1. Abra `chrome://extensions` no Google Chrome (116+).
-2. Ative o **Modo do desenvolvedor** (canto superior direito).
-3. Clique em **Carregar sem compactação** (*Load unpacked*).
-4. Selecione a pasta `farma-economia-extension`.
-5. Clique no ícone da extensão **FarmaEconomia** na barra do Chrome para abrir o painel lateral, informe o seu **CEP**, faça login uma vez nas lojas de aba PBM que desejar (ex.: Nissei, Panvel, Droga Raia) e clique em **Comparar Preços Agora**.
+[**Instalar na Chrome Web Store**](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm) ·
+[**Site Oficial & Tutorial**](https://vitorluizpaz.github.io/econofarma/) ·
+[**Vídeo Aula (YouTube)**](https://youtu.be/O0qq_ytrVzY) ·
+[**Política de Privacidade**](https://vitorluizpaz.github.io/econofarma-privacy/)
 
-## Gerar pacote `.zip` para Chrome Web Store
+</div>
+
+---
+
+## Visão geral
+
+O **EconoFarma** é uma extensão **Google Chrome Manifest V3** (zero-build em ES Modules) projetada para quem compra receitas contínuas ou múltiplas apresentações. Em vez de pesquisar manualmente farmácia por farmácia, ela consulta **em paralelo** redes regionais e abas logadas no navegador, aplica regras rigorosas contra erros de dosagem/caixa e mostra se vale mais comprar **tudo em uma única loja** ou **dividir a receita (compra combinada)**.
+
+<div align="center">
+
+| Painel da Receita & Raio | Relatório Comparativo | SUS, REMUME & Combinados |
+| :---: | :---: | :---: |
+| <img src="store-assets/01-painel-receita.png" alt="Painel lateral do EconoFarma" width="260" /> | <img src="store-assets/02-relatorio-comparativo.png" alt="Relatório comparativo de preços" width="260" /> | <img src="store-assets/03-sus-remume-combinados.png" alt="Selos SUS, REMUME e medicamentos combinados" width="260" /> |
+
+</div>
+
+---
+
+## Sumário
+
+- [Principais diferenciais](#principais-diferenciais)
+- [Redes suportadas (14 farmácias)](#redes-suportadas-14-farmácias)
+- [Cobertura SUS, RENAME, REMUME e Farmácia Popular](#cobertura-sus-rename-remume-e-farmácia-popular)
+- [Modelo Freemium, Acesso Vitalício e Cupons](#modelo-freemium-acesso-vitalício-e-cupons)
+- [Arquitetura e estrutura do projeto](#arquitetura-e-estrutura-do-projeto)
+- [Instalação local no Chrome (modo desenvolvedor)](#instalação-local-no-chrome-modo-desenvolvedor)
+- [Configuração do backend (Supabase + Mercado Pago)](#configuração-do-backend-supabase--mercado-pago)
+- [Testes automatizados e empacotamento (`.zip`)](#testes-automatizados-e-empacotamento-zip)
+- [Privacidade e transparência](#privacidade-e-transparência)
+- [Licença](#licença)
+
+---
+
+## Principais diferenciais
+
+1. **Preços reais de PBM / convênio no seu Chrome**  
+   Para redes com login e programa de benefícios (**Panvel**, **Droga Raia**, **Drogasil**, **Farmácias Nissei** e **Drogaria Araujo**), o EconoFarma lê os preços usando a sessão já autenticada e o CEP definidos por você no próprio navegador.
+2. **Simulação regional por CEP e filtro por raio (1 km a 25 km)**  
+   Geocodifica o CEP (**AwesomeAPI**, **BrasilAPI**, **ViaCEP**) e localiza filiais dentro do raio escolhido via **OpenStreetMap Nominatim / Photon**, evitando resultados fora do seu município e exibindo a distância aproximada por rede.
+3. **Motor de correspondência específico para medicamentos brasileiros**  
+   - **Comprimidos e cápsulas:** distingue quantidades de caixa (`30cp` × `60cp`), marcas preferidas (ex.: `Medley`) e formas de liberação (`CR`, `ER`, `XR`, `LP`).
+   - **Líquidos, gotas e frascos:** casa apresentações como `Rivotril GOTAS 2,5mg/ml 20ml`, `Amoxicilina 250mg/5ml 150ml` e `1 frasco`, inclusive quando farmácias omitem `/ml` (`2,5mg Gotas 20ml`), omitem `"Gotas"` (`Solução Oral 20ml`) ou exibem apenas o volume (`Rivotril 20ml B1`), bloqueando comprimidos.
+   - **Combinados e associações:** reconhece fórmulas com dois ativos ou concentrações (como `Diprospan 5mg + 2mg/ml`, `Losartana + Hidroclorotiazida 50/12,5mg` e `Amoxicilina + Clavulanato`).
+4. **Leitura 100% local de receita digital (PDF e QR Code)**  
+   Importa receitas digitais em PDF (Memed, CFM etc. com descompressão `FlateDecode`) e imagens com QR Code via `BarcodeDetector` nativo do Chrome sem enviar o documento da receita para servidores externos.
+5. **Loja única × compra combinada + Exportação PDF/HTML**  
+   Gera um relatório interativo com busca interna, filtro de itens no SUS, link direto para cada oferta (`Abrir oferta ↗`), **HTML offline** autocontido e impressão/exportação em **PDF**.
+
+---
+
+## Redes suportadas (14 farmácias)
+
+As redes são exibidas dinamicamente conforme a UF/região do CEP (ou todas com **Todas do Brasil**):
+
+| Rede | Método de consulta | Cobertura regional (UF) | Origem exibida no relatório |
+| :--- | :--- | :--- | :--- |
+| **Drogarias Pacheco** | API Regional VTEX | RJ, MG, ES, PR, SP, DF, GO | VTEX CEP / Filial ou Catálogo |
+| **Drogaria São Paulo** | API Regional VTEX | SP, MG, RJ, PR, BA, PE, AL, PB | VTEX CEP / Filial ou Catálogo |
+| **Drogaria Catarinense** | API Regional VTEX | SC, PR | VTEX CEP / Filial ou Catálogo |
+| **Preço Popular** | API Regional VTEX | SC, PR, RS | VTEX CEP / Filial ou Catálogo |
+| **Farmácias São João** | API Regional VTEX | RS, SC, PR | VTEX CEP / Filial ou Catálogo |
+| **Drogaria Venancio** | API Regional VTEX | RJ | VTEX CEP / Filial ou Catálogo |
+| **Farmácia Indiana** | API Regional VTEX | MG, BA, ES | VTEX CEP / Filial ou Catálogo |
+| **Extrafarma** | API Regional VTEX | PA, CE, MA, PI, RN, PB, PE, BA, SE, AL, AM, AP, TO, SP | VTEX CEP / Filial ou Catálogo |
+| **Pague Menos** | API Regional VTEX | Nacional (`ALL`) | VTEX CEP / Filial ou Catálogo |
+| **Farmácias Nissei** | Aba logada (`Aba PBM`) | PR, SC, SP | Página do site (sessão/PBM) |
+| **Panvel** | Aba logada (`Aba PBM`) | RS, SC, PR, SP | Página do site (sessão/PBM) |
+| **Droga Raia** | Aba logada (`Aba PBM`) | Nacional (`ALL`) | Página do site (sessão/PBM) |
+| **Drogasil** | Aba logada (`Aba PBM`) | Nacional (`ALL`) | Página do site (sessão/PBM) |
+| **Drogaria Araujo** | Aba logada (`Aba PBM`) | MG | Página do site (sessão/PBM) |
+
+---
+
+## Cobertura SUS, RENAME, REMUME e Farmácia Popular
+
+Antes da compra privada, [`sus_catalog.js`](src/core/sus_catalog.js) classifica automaticamente os princípios ativos da receita em base local:
+
+- **Programa Farmácia Popular (PFPB):** sinaliza itens gratuitos disponíveis em farmácias credenciadas.
+- **SUS • RENAME Básica:** medicamentos fornecidos na atenção básica (UBS/postos).
+- **Alto Custo • CEAF / RENAME:** medicamentos do Componente Especializado.
+- **REMUME Municipal (por CEP + referência nacional):** identifica medicamentos frequentemente ofertados nas listas municipais de saúde para conferência na UBS da cidade.
+
+---
+
+## Modelo Freemium, Acesso Vitalício e Cupons
+
+| Recurso | Plano Gratuito | Acesso Vitalício (R$ 30,00 — pagamento único) |
+| :--- | :--- | :--- |
+| Comparações | **1 comparação gratuita** | **Até 20 comparações/mês** *(uso justo, renova todo dia 1º)* |
+| Itens por receita | Até **3 medicamentos** | **Sem limite** |
+| Redes consultadas | Até 14 redes (VTEX + PBM) | Até 14 redes (VTEX + PBM) |
+| Raio por CEP, PDF/QR, SUS e REMUME | Sim | Sim |
+| Proteção & sincronização | `chrome.storage` + `localStorage` + `IndexedDB` + `device_trials` (Supabase) | Conta sincronizada via Supabase RLS |
+
+- **Checkout Mercado Pago:** desbloqueio automático (Pix ou cartão) via Edge Functions `create-mp-checkout` + `mp-webhook`.
+- **Cupons vitalícios:** botão **"Tenho um cupom"** no rodapé da extensão e no card do plano, validados no servidor via RPC `redeem_activation_code` (`max_uses` e `expires_at`).
+
+---
+
+## Arquitetura e estrutura do projeto
+
+```mermaid
+flowchart LR
+  UI["Side Panel MV3<br/>(sidepanel/)"] --> Parser["PDF / QR & Receita<br/>(prescription_parser, pdf_text)"]
+  UI --> Core["Normalização & Matching<br/>(catalog, matching, sus_catalog)"]
+  UI --> Geo["CEP & Raio<br/>(regions, radius)"]
+  UI --> Auth["Auth & Freemium<br/>(auth, supabase_auth, freemium)"]
+  Core --> VTEX["Consulta VTEX Paralela<br/>(vtex.js)"]
+  Core --> PBM["Abas PBM Chrome<br/>(dom_extractor.js)"]
+  VTEX --> Report["Resumo & Relatório HTML/PDF<br/>(summary, report_html, report/)"]
+  PBM --> Report
+```
+
+```text
+econo-farma-extension/
+├── manifest.json                         # Manifesto Chrome Extension MV3 (v1.0.2)
+├── privacy.html                          # Política de privacidade (LGPD + Chrome Web Store)
+├── package.json                          # Scripts de teste (npm test) e pacote CWS (npm run pack)
+├── STORE_SUBMISSION.md                   # Checklist e textos prontos da Chrome Web Store
+├── icons/                                # Ícones do EconoFarma (16px, 48px, 128px)
+├── store-assets/                         # Capturas 1280x800 e banner 440x280 da loja
+├── background/
+│   └── service_worker.js                 # Service Worker MV3 (Side Panel)
+├── sidepanel/
+│   ├── index.html                        # Interface do painel lateral (auth, receita, cupom)
+│   ├── styles.css                        # Design system claro EconoFarma
+│   └── app.js                            # Controlador, buscas paralelas e extração PBM
+├── report/
+│   ├── report.html                       # Relatório completo em nova aba
+│   └── report.js                         # Filtros interativos e exportação PDF/HTML
+├── src/core/
+│   ├── auth.js                           # Autenticação unificada (Supabase ou PBKDF2 local)
+│   ├── supabase_auth.js                  # Cliente leve Supabase Auth + PostgREST
+│   ├── supabase_config.js                # URL e chave pública publishable do Supabase
+│   ├── freemium.js                       # Controle Freemium, cota mensal, cupons e Mercado Pago
+│   ├── freemium_config.js                # Parâmetros do plano (3 meds grátis, R$ 30, 20/mês)
+│   ├── catalog.js                        # Catálogo das 14 redes e parser de criação manual
+│   ├── regions.js                        # Mapeamento de UF/região por CEP
+│   ├── radius.js                         # Geocodificação de CEP e filtro geográfico por raio (km)
+│   ├── vtex.js                           # Busca VTEX, sellers regionais e simulação de estoque
+│   ├── dom_extractor.js                  # Extrator JSON-LD, __NEXT_DATA__ e cards DOM
+│   ├── matching.js                       # Correspondência exata (comprimidos, gotas, combinados)
+│   ├── pdf_text.js                       # Extrator local de PDF (FlateDecode, CID/hex, QR /URI)
+│   ├── prescription_parser.js            # Parser local de receitas digitais
+│   ├── sus_catalog.js                    # Base local SUS, RENAME, CEAF, Farmácia Popular e REMUME
+│   ├── summary.js                        # Totais por farmácia, compra combinada e economia máxima
+│   └── report_html.js                    # Gerador de relatório HTML editorial sanitizado
+├── supabase/
+│   ├── schema.sql                        # Tabelas, políticas RLS e RPCs
+│   └── functions/
+│       ├── create-mp-checkout/index.ts   # Edge Function: Checkout Pro Mercado Pago (R$ 30)
+│       └── mp-webhook/index.ts           # Edge Function: webhook MP → ativa Vitalício
+└── tests/
+    └── extension.test.js                 # Suíte de testes automatizados (node:test)
+```
+
+---
+
+## Instalação local no Chrome (modo desenvolvedor)
+
+1. Abra `chrome://extensions` no Google Chrome (**116+**).
+2. Ative o **Modo do desenvolvedor** no canto superior direito.
+3. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta `econo-farma-extension`.
+4. Clique no ícone do **EconoFarma** na barra do Chrome para abrir o painel lateral:
+   - Crie sua conta ou entre na sua conta existente (1 comparação grátis até 3 medicamentos).
+   - Informe o **CEP** e o **Raio máximo** (1 a 25 km).
+   - Adicione medicamentos em **+ Adicionar** ou importe uma receita em **Receita QR/PDF**.
+   - *(Opcional)* Clique em **Abrir Panvel / Droga Raia / Nissei** uma vez para logar e definir seu CEP.
+   - Clique em **Comparar Preços Agora** e abra o **Comparativo Completo**.
+
+---
+
+## Configuração do backend (Supabase + Mercado Pago)
+
+### 1. Supabase (contas, sincronização e planos)
+
+1. Crie um projeto no [supabase.com](https://supabase.com) e execute [`supabase/schema.sql`](supabase/schema.sql) no **SQL Editor**.
+2. Em **Project Settings → API**, configure a **Project URL** e a chave **`publishable` / `anon`** em [`src/core/supabase_config.js`](src/core/supabase_config.js) *(nunca insira a chave `service_role` na extensão)*.
+
+### 2. Mercado Pago (checkout automático R$ 30,00)
+
+1. Publique as Edge Functions [`create-mp-checkout`](supabase/functions/create-mp-checkout/index.ts) e [`mp-webhook`](supabase/functions/mp-webhook/index.ts) com verificação JWT desligada no gateway (a validação de usuário e de assinatura é feita dentro das funções).
+2. Configure nos **Secrets** das Edge Functions: `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET`.
+3. No painel do Mercado Pago, aponte o webhook de **Pagamentos** (`Payments`) para `https://SEU_PROJETO.supabase.co/functions/v1/mp-webhook`.
+
+### 3. Gerar cupons vitalícios (SQL Editor do Supabase)
+
+```sql
+-- Exemplo: cupom de uso único sem expiração (ou defina max_uses / expires_at)
+insert into public.activation_codes (code, max_uses, expires_at)
+values ('ECONO-VIP-2026', 1, null)
+on conflict (code) do update
+  set max_uses = 1,
+      uses_count = 0,
+      expires_at = null;
+```
+
+---
+
+## Testes automatizados e empacotamento (`.zip`)
 
 ```bash
+# Executar os 42 testes automatizados (Node native test runner)
+npm test
+
+# Gerar o pacote limpo para Chrome Web Store em dist/econo-farma-extension.zip
 npm run pack
 ```
 
-O arquivo pronto para envio ao painel da Chrome Web Store é gerado em `dist/farma-economia-extension.zip`.
+---
 
-## Testes automatizados
+## Privacidade e transparência
 
-```bash
-npm test
-```
+- **Política pública:** [`privacy.html`](privacy.html) / [vitorluizpaz.github.io/econofarma-privacy](https://vitorluizpaz.github.io/econofarma-privacy/).
+- **Dados locais:** o PDF ou imagem da receita não sai do navegador. Apenas os termos dos medicamentos e o CEP são consultados nas farmácias marcadas.
+- **Aviso informativo:** a sinalização SUS/RENAME/REMUME/Farmácia Popular utiliza base de referência informativa — confirme critérios de dispensação, prescrição e preços finais (sem frete) diretamente na farmácia.
+
+---
 
 ## Licença
 
-Apache-2.0 — consulte [LICENSE](LICENSE).
+Distribuído sob a licença **Apache-2.0** — consulte [LICENSE](LICENSE).

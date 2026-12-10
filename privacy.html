@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacidade — EconoFarma</title>
+  <style>
+    body { margin: 0; background: #f7f8fa; color: #0f172a; font: 15.5px/1.65 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    main { max-width: 780px; margin: 32px auto; padding: 32px; background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.085); border-radius: 14px; }
+    h1 { margin-top: 0; line-height: 1.2; letter-spacing: -0.02em; }
+    h2 { margin-top: 28px; font-size: 18px; letter-spacing: -0.015em; }
+    a { color: #0f766e; }
+    @media (max-width: 800px) { main { margin: 0; border-radius: 0; border: 0; padding: 24px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacidade no EconoFarma</h1>
+  <p>Esta política descreve o tratamento de dados pela extensão <strong>EconoFarma — Comparador de Preços</strong>, versão 1.0.2. Atualizada em 9 de dezembro de 2026.</p>
+
+  <h2>Dados usados e finalidade</h2>
+  <p>Ao criar uma conta na extensão, você informa nome completo, e-mail e senha. Quando a sincronização em nuvem está ativa, a autenticação e a sincronização da sua lista de medicamentos, CEP, raio de distância e preferências entre dispositivos ocorrem via HTTPS no projeto Supabase da extensão (<code>dxalkiwhoqdrzbjpozeh.supabase.co</code>), com isolamento estrito por usuário (Row Level Security). Em modo local, a senha é protegida no navegador com salt aleatório e derivação PBKDF2-SHA256.</p>
+  <p>A extensão utiliza o CEP, o raio de distância escolhido, os medicamentos, suas dosagens/concentrações, apresentações e quantidades para comparar preços nas farmácias selecionadas e gerar o relatório comparativo. A lista de medicamentos constitui informação de saúde; o CEP é usado para selecionar redes regionais e simular ofertas locais.</p>
+  <p>Quando você seleciona um raio em quilômetros, a extensão envia apenas o CEP e as coordenadas aproximadas (junto ao cabeçalho identificador <code>User-Agent: EconoFarma/1.0</code>) para serviços públicos de geocodificação e mapas (AwesomeAPI CEP, BrasilAPI, ViaCEP, OpenStreetMap Nominatim e Photon) para localizar filiais próximas. Nenhum medicamento, nome ou dado da conta é enviado a esses serviços.</p>
+  <p>Arquivos de receita digital (PDF), imagens com QR Code, texto colado e links de validação são processados localmente no dispositivo. O arquivo original e o texto integral permanecem apenas na memória da extensão durante a importação.</p>
+
+  <h2>Dados enviados às farmácias</h2>
+  <p>Ao clicar em <strong>Comparar Preços Agora</strong>, você solicita o envio dos termos de busca dos medicamentos às redes selecionadas. As consultas VTEX enviam também o CEP, identificadores de produto, vendedores regionais e quantidades para simulação de disponibilidade e preço. Os sites recebem os dados usuais de uma conexão HTTPS, como o endereço IP.</p>
+  <p>Os destinatários possíveis, conforme sua seleção, são: Drogaria Catarinense, Preço Popular, Farmácias São João, Drogarias Pacheco, Drogaria São Paulo, Drogaria Venancio, Farmácia Indiana, Extrafarma, Pague Menos, Farmácias Nissei, Panvel, Droga Raia, Drogasil e Drogaria Araujo.</p>
+  <p>Para redes com consulta por abas (PBM), a extensão abre abas de busca apenas quando você aciona a comparação e lê os dados de produtos e preços exibidos usando a sessão e o CEP configurados por você no próprio site. A extensão não lê nem armazena suas senhas das farmácias. As farmácias tratam os dados recebidos conforme suas próprias políticas.</p>
+
+  <h2>Armazenamento, controle do plano e exclusão</h2>
+  <p>A sessão, a lista de medicamentos, as preferências e a última comparação ficam armazenadas até serem substituídas ou excluídas. Para controlar o limite do teste gratuito (1 comparação de até 3 medicamentos), evitar reutilização abusiva por múltiplas contas no mesmo navegador e controlar a cota de uso justo do Acesso Vitalício (20 comparações/mês), a extensão armazena um identificador técnico aleatório de dispositivo em <code>chrome.storage.local</code>, <code>localStorage</code>, <code>IndexedDB</code> e na tabela <code>device_trials</code> do servidor.</p>
+  <p>Use <strong>Zerar</strong> no painel para limpar sua lista de medicamentos e a última comparação salva. Use <strong>Conta → Excluir conta e dados</strong> para remover definitivamente sua conta, sua receita sincronizada e os caches locais associados à conta. Para remover todos os dados locais da extensão no navegador, desinstale-a. Relatórios PDF ou HTML exportados por você permanecem sob seu controle no dispositivo.</p>
+
+  <h2>Pagamentos externos e caráter informativo</h2>
+  <p>A extensão oferece um teste gratuito e um plano opcional de <strong>Acesso Vitalício (R$ 30,00 — pagamento único, até 20 comparações/mês)</strong>. A venda é realizada diretamente pelo desenvolvedor (não pelo Google) e o pagamento é processado externamente pelo <strong>Mercado Pago</strong> via HTTPS usando apenas seu identificador de usuário e e-mail; a extensão não coleta nem armazena dados de cartão ou dados bancários.</p>
+  <p>O EconoFarma é uma ferramenta exclusivamente informativa de comparação de preços e referência pública (SUS, RENAME, CEAF, Farmácia Popular e REMUME municipal). Ele não substitui orientação médica ou farmacêutica, e preços/estoques devem ser confirmados diretamente na farmácia.</p>
+
+  <h2>Conformidade com Uso Limitado (Chrome Web Store)</h2>
+  <p>O uso e a transferência de informações recebidas por meio de APIs do Google/Chrome pelo EconoFarma observam rigorosamente a <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/" target="_blank" rel="noopener">Política de Dados do Usuário da Chrome Web Store</a>, incluindo os requisitos de <strong>Uso Limitado (Limited Use)</strong>. Os dados são utilizados exclusivamente para fornecer e sincronizar as funcionalidades declaradas de comparação de preços e relatório. A extensão não vende dados de usuários, não utiliza dados de saúde ou de navegação para publicidade, perfilamento ou análise de crédito e não possui telemetria ou anúncios.</p>
+
+  <h2>Permissões utilizadas</h2>
+  <p><code>storage</code> armazena sessão, preferências e última comparação; <code>sidePanel</code> exibe o painel lateral da extensão; <code>scripting</code> extrai preços das abas das farmácias abertas quando você clica em Comparar; as permissões de host restringem-se exclusivamente às 14 redes de farmácias, ao projeto Supabase da extensão (<code>dxalkiwhoqdrzbjpozeh.supabase.co</code>) e aos serviços públicos de CEP/mapa usados no filtro de raio.</p>
+
+  <h2>Contato</h2>
+  <p>O responsável pela extensão é o desenvolvedor identificado na página do EconoFarma na Chrome Web Store. Utilize o canal de suporte informado nessa página para solicitações de privacidade ou dúvidas sobre seus dados.</p>
+</main>
+</body>
+</html>

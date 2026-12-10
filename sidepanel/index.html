@@ -3,48 +3,202 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FarmaEconomia — Side Panel</title>
+  <title>EconoFarma — Side Panel</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="shell">
-    <header class="sp-header">
-      <div>
-        <span class="sp-eyebrow">FarmaEconomia MV3</span>
-        <h1>Comparador de Receitas</h1>
+  <header class="sp-header">
+    <div class="sp-brand">
+      <svg class="sp-brand-mark" viewBox="0 0 128 128" aria-hidden="true">
+        <defs>
+          <linearGradient id="spEfBg" x1="10" y1="8" x2="118" y2="120" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0f172a"/>
+            <stop offset="52%" stop-color="#0f4d48"/>
+            <stop offset="100%" stop-color="#0d9488"/>
+          </linearGradient>
+        </defs>
+        <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#spEfBg)"/>
+        <path d="M52 28 H76 A4 4 0 0 1 80 32 V48 H96 A4 4 0 0 1 100 52 V76 A4 4 0 0 1 96 80 H80 V96 A4 4 0 0 1 76 100 H52 A4 4 0 0 1 48 96 V80 H32 A4 4 0 0 1 28 76 V52 A4 4 0 0 1 32 48 H48 V32 A4 4 0 0 1 52 28 Z" fill="#ffffff"/>
+        <circle cx="94" cy="94" r="18" fill="#0f172a"/>
+        <circle cx="94" cy="94" r="14" fill="#2dd4bf"/>
+        <path d="M87.5 94.5 L92 99 L101 89.5" fill="none" stroke="#0f172a" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="sp-brand-copy">
+        <h1>EconoFarma</h1>
+        <span class="sp-subtitle">Comparador de preços</span>
       </div>
-      <span class="sp-pill">SUS + PBM</span>
-    </header>
+    </div>
+    <span class="sp-pill">SUS · PBM · REMUME</span>
+  </header>
 
-    <section class="sp-card">
-      <div class="field-row">
-        <label for="cep-input">CEP de referência</label>
-        <div class="cep-group">
+  <div class="shell">
+
+    <section id="auth-view" class="sp-card auth-card">
+      <div class="auth-intro">
+        <h2>Acesse sua conta</h2>
+        <p id="auth-mode-note" class="sp-muted">Entre ou crie sua conta para salvar sua receita, CEP e preferências.</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Acesso à conta">
+        <button id="auth-tab-login" type="button" class="auth-tab is-active" role="tab" aria-selected="true">Entrar</button>
+        <button id="auth-tab-signup" type="button" class="auth-tab" role="tab" aria-selected="false">Criar conta</button>
+      </div>
+
+      <div id="auth-status-box" class="status-box is-hidden"></div>
+
+      <form id="auth-login-form" class="auth-form">
+        <label class="auth-field">
+          <span>E-mail</span>
+          <input id="auth-login-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+        </label>
+        <label class="auth-field">
+          <span>Senha</span>
+          <input id="auth-login-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+        </label>
+        <button id="auth-login-submit" type="submit" class="btn-primary btn-full">Entrar</button>
+        <button id="auth-forgot-btn" type="button" class="btn-link auth-forgot is-hidden">Esqueci minha senha</button>
+      </form>
+
+      <form id="auth-signup-form" class="auth-form is-hidden">
+        <label class="auth-field">
+          <span>Nome completo</span>
+          <input id="auth-signup-name" type="text" autocomplete="name" placeholder="Ex.: Maria Silva" minlength="3" maxlength="100" required>
+        </label>
+        <label class="auth-field">
+          <span>E-mail</span>
+          <input id="auth-signup-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" maxlength="254" required>
+        </label>
+        <label class="auth-field">
+          <span>Senha (mín. 6 caracteres)</span>
+          <input id="auth-signup-password" type="password" autocomplete="new-password" placeholder="Crie uma senha segura" minlength="6" maxlength="128" required>
+        </label>
+        <label class="auth-field">
+          <span>Confirmar senha</span>
+          <input id="auth-signup-confirm" type="password" autocomplete="new-password" placeholder="Repita a senha" minlength="6" maxlength="128" required>
+        </label>
+        <button id="auth-signup-submit" type="submit" class="btn-primary btn-full">Criar conta e entrar</button>
+      </form>
+
+      <p id="auth-privacy-note" class="pbm-hint">Sua conta e suas receitas ficam protegidas e associadas ao seu usuário. <a href="../privacy.html" target="_blank" rel="noopener">Privacidade e exclusão de dados</a></p>
+    </section>
+
+    <div id="app-view" class="app-view is-hidden">
+      <div id="account-bar" class="account-bar">
+        <div class="account-identity">
+          <span id="account-avatar" class="account-avatar" aria-hidden="true">EF</span>
+          <div class="account-meta">
+            <strong id="account-name">Usuário</strong>
+            <span id="account-email" class="sp-muted"></span>
+          </div>
+        </div>
+        <div class="account-actions">
+          <button id="toggle-account-btn" type="button" class="btn-link">Conta</button>
+          <button id="logout-btn" type="button" class="btn-link btn-link--danger">Sair</button>
+        </div>
+      </div>
+
+      <section id="account-panel" class="sp-card account-panel is-hidden">
+        <div class="block-head">
+          <span>Minha Conta</span>
+          <button id="close-account-btn" type="button" class="del-btn" title="Fechar">×</button>
+        </div>
+        <p id="account-created-at" class="sp-muted account-created"></p>
+        <form id="delete-account-form" class="delete-account-form">
+          <label class="auth-field">
+            <span>Confirmar senha para excluir conta e receita salva</span>
+            <input id="delete-account-password" type="password" autocomplete="current-password" placeholder="Digite sua senha atual" required>
+          </label>
+          <div id="account-status-box" class="status-box is-hidden"></div>
+          <button id="delete-account-btn" type="submit" class="btn-danger-outline btn-sm">Excluir conta e dados</button>
+        </form>
+      </section>
+
+      <div id="plan-banner" class="plan-banner">
+        <span id="plan-banner-text">Plano Gratuito • 1 comparação grátis (até 3 remédios)</span>
+        <button id="plan-upgrade-link" type="button" class="btn-link">Vitalício R$ 30</button>
+      </div>
+
+      <section id="paywall-card" class="sp-card paywall-card is-hidden">
+        <div class="paywall-head">
+          <div>
+            <span class="paywall-eyebrow">Pagamento único • Para sempre</span>
+            <h2>Acesso Vitalício — R$ 30,00</h2>
+          </div>
+          <span class="paywall-price">R$ 30</span>
+        </div>
+        <p class="sp-muted paywall-desc">Seu teste gratuito (1 comparação de até 3 medicamentos) foi usado neste navegador. Libere o comparador completo sem mensalidades:</p>
+        <ul class="paywall-list">
+          <li>Até 20 comparações/mês (uso justo) em até 14 redes</li>
+          <li>Sem limite de medicamentos por receita</li>
+          <li>Raio por CEP, leitura PDF/QR e SUS automático</li>
+        </ul>
+        <button id="paywall-checkout-btn" type="button" class="btn-primary btn-full">Desbloquear Vitalício — R$ 30,00 ↗</button>
+        <div class="paywall-secondary-row">
+          <button id="paywall-refresh-btn" type="button" class="btn-secondary btn-sm">Já paguei — Verificar acesso</button>
+          <button id="paywall-toggle-code-btn" type="button" class="btn-toggle btn-toggle--coupon" aria-expanded="false" aria-controls="activation-code-form">Tenho um cupom</button>
+        </div>
+        <form id="activation-code-form" class="activation-code-form is-hidden">
+          <input id="activation-code-input" type="text" placeholder="Cupom vitalício" autocomplete="off" required>
+          <button id="activation-code-submit" type="submit" class="btn-primary btn-sm">Aplicar</button>
+        </form>
+        <div id="paywall-status-box" class="status-box is-hidden"></div>
+      </section>
+
+      <section class="sp-card">
+      <div class="cep-radius-grid">
+        <div class="cep-col">
+          <label for="cep-input">CEP de referência</label>
           <input id="cep-input" type="text" placeholder="88010-000" maxlength="9">
+        </div>
+        <div class="radius-col">
+          <label for="radius-select">Raio máximo</label>
+          <select id="radius-select">
+            <option value="1">Até 1 km</option>
+            <option value="2">Até 2 km</option>
+            <option value="3">Até 3 km</option>
+            <option value="5" selected>Até 5 km</option>
+            <option value="10">Até 10 km</option>
+            <option value="15">Até 15 km</option>
+            <option value="25">Até 25 km</option>
+          </select>
         </div>
       </div>
       <div id="region-pill" class="region-pill"></div>
 
       <div class="stores-block">
         <div class="block-head">
-          <span>Farmácias da região</span>
+          <span class="section-title-inline">
+            <svg class="ui-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.75A4.75 4.75 0 0 1 12.75 6.5c0 3.35-4.13 7.1-4.3 7.25a.68.68 0 0 1-.9 0C7.38 13.6 3.25 9.85 3.25 6.5A4.75 4.75 0 0 1 8 1.75Z" stroke="currentColor" stroke-width="1.35"/><circle cx="8" cy="6.5" r="1.6" stroke="currentColor" stroke-width="1.35"/></svg>
+            Farmácias da região
+          </span>
           <label class="toggle-all-stores">
             <input id="show-all-stores-cb" type="checkbox">
             <span>Todas do Brasil</span>
           </label>
         </div>
         <div id="stores-list" class="stores-list"></div>
+        <div id="radius-note" class="radius-note is-hidden"></div>
         <div id="pbm-actions" class="pbm-actions"></div>
-        <p class="pbm-hint">Para redes com login/PBM (ex.: Nissei, Panvel, Droga Raia), abra uma vez para logar e definir seu CEP no Chrome.</p>
+        <p class="pbm-hint">Para redes com login/PBM (ex.: Nissei, Panvel, Droga Raia), abra uma vez para logar e definir seu CEP no Chrome. Raia e Drogasil ativam temporariamente a aba de consulta para carregar os preços.</p>
       </div>
     </section>
 
     <section class="sp-card">
       <div class="block-head">
-        <span>Minha Receita (<strong id="med-count">0</strong> ativos)</span>
+        <span class="section-title-inline">
+          <svg class="ui-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 5.5h5M5.5 8.25h5M5.5 11h3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+          <span>Minha Receita (<strong id="med-count">0</strong> ativos)</span>
+        </span>
         <div class="head-actions">
-          <button id="toggle-rx-btn" type="button" class="btn-link">Receita QR/PDF</button>
-          <button id="toggle-add-btn" type="button" class="btn-link btn-link--add"><span class="btn-plus" aria-hidden="true">+</span><span>Adicionar</span></button>
+          <button id="toggle-rx-btn" type="button" class="btn-toggle" aria-expanded="false" aria-controls="rx-import-box">
+            <span>Receita QR/PDF</span>
+            <svg class="toggle-caret" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="toggle-add-btn" type="button" class="btn-toggle btn-toggle--add" aria-expanded="false" aria-controls="add-med-form">
+            <span class="btn-plus" aria-hidden="true">+</span>
+            <span>Adicionar</span>
+            <svg class="toggle-caret" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
           <button id="clear-meds-btn" type="button" class="btn-link btn-link--danger">Zerar</button>
         </div>
       </div>
@@ -74,14 +228,14 @@
 
       <form id="add-med-form" class="add-form is-hidden">
         <div class="form-grid">
-          <label>Medicamento / Busca *<input id="new-query" type="text" placeholder="ex.: sertralina" required></label>
-          <label>Dosagem<input id="new-dosage" type="text" placeholder="ex.: 50mg ou 50mcg"></label>
-          <label>Forma (opcional)<input id="new-form" type="text" placeholder="CR, ER, XR, LP"></label>
-          <label>Comp./Cáps. por caixa<input id="new-count" type="number" min="1" placeholder="30 ou 60"></label>
+          <label>Medicamento / Busca *<input id="new-query" type="text" placeholder="ex.: sertralina, diprospan ou losartana + hctz" required></label>
+          <label>Dosagem<input id="new-dosage" type="text" placeholder="ex.: 50mg, 2,5mg/ml ou 5mg+2mg/ml"></label>
+          <label>Forma (opcional)<input id="new-form" type="text" placeholder="CR, ER, XR, LP ou Gotas"></label>
+          <label>Embalagem<input id="new-count" type="text" placeholder="ex.: 30cp, 20ml, 1ml ou 1 ampola"></label>
           <label>Laboratório (opcional)<input id="new-brand" type="text" placeholder="ex.: Medley"></label>
-          <label>Qtd. caixas<input id="new-qty" type="number" min="1" value="1"></label>
+          <label>Qtd. embalagens<input id="new-qty" type="number" min="1" value="1"></label>
         </div>
-        <p class="auto-sus-note">A disponibilidade no SUS, lista RENAME e Alto Custo (CEAF) é identificada automaticamente.</p>
+        <p class="auto-sus-note">A disponibilidade no SUS, Farmácia Popular, lista RENAME e Alto Custo (CEAF) é identificada automaticamente.</p>
         <div class="form-footer">
           <button id="cancel-add-btn" type="button" class="btn-secondary">Cancelar</button>
           <button type="submit" class="btn-primary btn-sm">Salvar na receita</button>
@@ -92,13 +246,25 @@
     </section>
 
     <div class="run-bar">
+      <p class="pbm-hint">Ao comparar, apenas os termos dos medicamentos e o CEP são enviados às farmácias selecionadas. Ferramenta informativa — confirme preços e prescrição na farmácia. <a href="../privacy.html" target="_blank" rel="noopener">Privacidade e exclusão de dados</a></p>
       <button id="compare-btn" type="button" class="btn-primary btn-full">Comparar Preços Agora</button>
       <div id="status-box" class="status-box is-hidden"></div>
     </div>
 
-    <div id="results-card" class="report-actions">
-      <button id="open-report-btn" type="button" class="btn-primary" disabled>Abrir Comparativo Completo ↗</button>
-      <button id="export-pdf-btn" type="button" class="btn-secondary" disabled>Exportar PDF</button>
+      <div id="results-card" class="report-actions">
+        <button id="open-report-btn" type="button" class="btn-primary" disabled>Abrir Comparativo Completo ↗</button>
+        <button id="export-pdf-btn" type="button" class="btn-secondary" disabled>Exportar PDF</button>
+      </div>
+
+      <div id="coupon-footer" class="coupon-footer">
+        <span class="coupon-cta-note">Ganhou um cupom promocional? Libere seu acesso gratuito:</span>
+        <button id="discreet-coupon-btn" type="button" class="btn-toggle coupon-discreet-btn" aria-expanded="false" aria-controls="discreet-coupon-form">Tenho um cupom</button>
+        <form id="discreet-coupon-form" class="activation-code-form is-hidden">
+          <input id="discreet-coupon-input" type="text" placeholder="Digite seu cupom" autocomplete="off" required>
+          <button id="discreet-coupon-submit" type="submit" class="btn-primary btn-sm">Aplicar cupom</button>
+        </form>
+        <div id="discreet-coupon-status" class="status-box is-hidden"></div>
+      </div>
     </div>
   </div>
 
