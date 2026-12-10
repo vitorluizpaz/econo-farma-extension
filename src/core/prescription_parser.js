@@ -2,13 +2,16 @@
 
 import { createCustomMedication, enrichMedicationSus } from "./catalog.js";
 import {
+  brandPattern,
   compilePatternsForMedication,
   detectReleaseForm,
+  escapeRegex,
   extractBottleVolumes,
   extractNormalizedDosageInfo,
   extractSearchTermsFromDrugName,
   getMedicationInputIssue,
   isCombinationText,
+  numberPatternFragment,
   parseLiquidConcentration,
   stripAccents,
 } from "./matching.js";
@@ -69,7 +72,7 @@ function detectBrand(line) {
   const normLine = normalizeText(line);
   for (const brand of KNOWN_BRANDS) {
     const normBrand = normalizeText(brand);
-    if (new RegExp(`\\b${normBrand.replace(/\s+/g, "\\s+")}\\b`, "i").test(normLine)) {
+    if (new RegExp(`\\b${brandPattern(normBrand)}\\b`, "i").test(normLine)) {
       return brand;
     }
   }
@@ -95,10 +98,10 @@ function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand,
     cleaned = cleaned.replace(dosageMatch[0], " ");
   }
   if (volumeMl != null) {
-    cleaned = cleaned.replace(new RegExp(`\\b${String(volumeMl).replace(/[.,]/g, "[,.]")}\\s*ml\\b`, "gi"), " ");
+    cleaned = cleaned.replace(new RegExp(`\\b${numberPatternFragment(volumeMl)}\\s*ml\\b`, "gi"), " ");
   }
-  if (formMatch) cleaned = cleaned.replace(new RegExp(`\\b${formMatch[1]}\\b`, "i"), " ");
-  if (brand) cleaned = cleaned.replace(new RegExp(`\\b${brand}\\b`, "i"), " ");
+  if (formMatch) cleaned = cleaned.replace(new RegExp(`\\b${escapeRegex(formMatch[1])}\\b`, "i"), " ");
+  if (brand) cleaned = cleaned.replace(new RegExp(`\\b${escapeRegex(brand)}\\b`, "i"), " ");
 
   cleaned = cleaned
     .replace(/\((?:uso\s+cont[ií]nuo|gen[eé]rico|c1|lista\s+c1)?\)/gi, " ")

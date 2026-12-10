@@ -15,6 +15,30 @@ import { classifyMedicationSus } from "./sus_catalog.js";
 
 let customMedicationSeq = 0;
 
+// One dosage: a number, an optional unit and an optional "/ml" or "/5 ml" part.
+const DOSAGE_ITEM_PATTERN =
+  "\\d+(?:[.,]\\d+)?\\s*(?:mg|mcg|µg|ug|ui|ml|g)?(?:\\s*\\/\\s*(?:\\d+(?:[.,]\\d+)?\\s*)?ml)?";
+// A full dosage input: one dosage, or an association such as "500 + 125 mg" or "50/12,5mg".
+const DOSAGE_INPUT_RE = new RegExp(`^${DOSAGE_ITEM_PATTERN}(?:\\s*[+/]\\s*${DOSAGE_ITEM_PATTERN})*$`, "i");
+const MAX_DOSAGE_INPUT_LENGTH = 60;
+
+function invalidDosageError(rawDosage) {
+  return new Error(
+    `Dosagem inválida: "${rawDosage}". Informe uma dosagem positiva, por exemplo 20mg, 50mcg, 2,5mg/ml ou 5mg+2mg/ml.`
+  );
+}
+
+/**
+ * Accepts only numbers, units and the "+" or "/" separators. The dosage text is
+ * kept in the saved item and shown to the user, so other text is refused.
+ */
+function assertValidDosageInput(rawDosage) {
+  const text = stripAccents(rawDosage).trim();
+  if (text.length > MAX_DOSAGE_INPUT_LENGTH || !DOSAGE_INPUT_RE.test(text)) {
+    throw invalidDosageError(rawDosage);
+  }
+}
+
 export const DEFAULT_CEP = "88010000";
 
 export const VTEX_STORES = [
@@ -278,6 +302,7 @@ export function createCustomMedication(input) {
   const primaryQuery = searchTerms.primaryQuery || rawInputQuery.toLowerCase();
 
   const explicitDosage = String(input.dosageMg || "").trim();
+  if (explicitDosage) assertValidDosageInput(explicitDosage);
   const explicitComboInfo = explicitDosage ? extractNormalizedDosageInfo(explicitDosage) : null;
   const inlineComboInfo = !explicitDosage ? extractNormalizedDosageInfo(rawInputQuery) : null;
   const comboInfo =
@@ -313,9 +338,7 @@ export function createCustomMedication(input) {
 
   if (isComboDosage) {
     const validCombo = comboInfo.components.every((c) => Number.isFinite(c.num) && c.num > 0);
-    if (!validCombo) {
-      throw new Error("Informe uma dosagem positiva, por exemplo 20mg, 50mcg, 2,5mg/ml ou 5mg+2mg/ml.");
-    }
+    if (!validCombo) throw invalidDosageError(rawDosage);
     dosageValue = comboInfo.components.map((c) => c.value).join(" ");
     dosageUnit = comboInfo.hasLiquid ? "mg/ml" : comboInfo.components[0]?.unit || "mg";
     dosageClean = rawDosage.replace(/\s*\+\s*/g, " + ").trim();
@@ -328,9 +351,9 @@ export function createCustomMedication(input) {
   } else {
     const parsedDosage = rawDosage.match(/^(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ui|ml|g)?$/i);
     if (rawDosage && (!parsedDosage || Number(parsedDosage[1].replace(",", ".")) <= 0)) {
-      throw new Error("Informe uma dosagem positiva, por exemplo 20mg, 50mcg, 2,5mg/ml ou 5mg+2mg/ml.");
+      throw invalidDosageError(rawDosage);
     }
-    dosageValue = parsedDosage ? parsedDosage[1] : rawDosage.replace(/mg$/i, "").trim();
+    dosageValue = parsedDosage ? parsedDosage[1] : "";
     const rawUnit = parsedDosage?.[2] ? parsedDosage[2].toLowerCase() : dosageValue ? "mg" : "";
     dosageUnit = rawUnit === "µg" || rawUnit === "\u03bcg" || rawUnit === "ug" ? "mcg" : rawUnit;
     dosageClean =
