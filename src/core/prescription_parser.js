@@ -1,6 +1,6 @@
 /** Parser de receitas digitais (texto de PDF ou QR Code) para medicamentos pesquisáveis. */
 
-import { createCustomMedication, enrichMedicationSus } from "./catalog.js";
+import { createCustomMedication, enrichMedicationSus, getMedicationPackageIssue } from "./catalog.js";
 import {
   brandPattern,
   compilePatternsForMedication,
@@ -236,7 +236,13 @@ function parseLineToMedication(rawLine, index, warnings) {
     brand,
     expectedCount,
     expectedVolumeMl,
+    quantity,
   };
+  const packageIssue = getMedicationPackageIssue(baseSpec);
+  if (packageIssue) {
+    warnings.push(`Item ${index + 1} não importado. ${packageIssue}`);
+    return null;
+  }
   const patterns = compilePatternsForMedication(baseSpec).map((re) => re.source);
 
   const keySlug = queryText.replace(/\s+/g, "_");

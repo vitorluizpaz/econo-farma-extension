@@ -6,6 +6,7 @@ import {
   createCustomMedication,
   createStarterMedications,
   enrichMedicationSus,
+  getMedicationPackageIssue,
 } from "../src/core/catalog.js";
 import {
   deleteAccount,
@@ -1280,6 +1281,11 @@ async function runComparison() {
   ));
   if (activeMeds.length === 0) {
     setStatus("Selecione ou adicione pelo menos um medicamento ativo.", true);
+    return;
+  }
+  const packageIssue = activeMeds.map(getMedicationPackageIssue).find(Boolean);
+  if (packageIssue) {
+    setStatus(`${packageIssue} Remova e adicione o item novamente para corrigir, ou desmarque-o para comparar os demais.`, true);
     return;
   }
 

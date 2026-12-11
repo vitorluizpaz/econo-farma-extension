@@ -198,7 +198,7 @@ function renderKpiStrip(activeMeds, summary, optimalPlan) {
   </section>`;
 }
 
-function renderMatrixCell(quote, best, qty) {
+function renderMatrixCell(quote, best, spec, qty) {
   if (!quote) {
     return '<td class="cell cell--empty"><span class="empty-dash" aria-hidden="true">—</span><span class="empty-label">Não encontrado na consulta</span></td>';
   }
@@ -215,8 +215,8 @@ function renderMatrixCell(quote, best, qty) {
     deltaHtml = `<span class="delta">+${formatBrl(diff)} (${pct}%)</span>`;
   }
 
-  const qtyNote = qty > 1 ? `<div class="unit-note">${qty}x de ${formatBrl(quote.price)}</div>` : "";
-  const safeName = escapeHtml(quote.productName);
+  const unitNote = qty > 1 ? `<div class="unit-note">${formatBrl(quote.price)} por embalagem</div>` : "";
+  const description = escapeHtml(describePurchase(spec, qty, quote.productName));
   const sourceText = formatQuoteSource(quote);
   const href = safeUrl(quote.url);
 
@@ -226,9 +226,9 @@ function renderMatrixCell(quote, best, qty) {
       <span class="price">${formatBrl(subtotal)}</span>
       ${deltaHtml}
     </div>
-    ${qtyNote}
+    <div class="prod-name" title="${description}">${description}</div>
+    ${unitNote}
     ${quote.availabilityVerified === false ? '<span class="tag tag--warn">Estoque regional não confirmado</span>' : ""}
-    <div class="prod-name" title="${safeName}">${safeName}</div>
     ${sourceText ? `<div class="source-note" title="Origem da coleta">${escapeHtml(sourceText)}</div>` : ""}
     <a class="offer-link" href="${href}" target="_blank" rel="noopener noreferrer">Abrir oferta ↗</a>
   </td>`;
@@ -245,9 +245,17 @@ function isLiquidSpec(spec) {
 
 function formatPackQty(spec, qty) {
   if (isLiquidSpec(spec)) {
-    return `${qty} ${qty === 1 ? "fr" : "frs"}`;
+    if (/\b(?:ampolas?|seringas?|bisnagas?|tubos?|flaconetes?|sprays?)\b/i.test(spec.label || "")) {
+      return `${qty} ${qty === 1 ? "embalagem" : "embalagens"}`;
+    }
+    return `${qty} ${qty === 1 ? "frasco" : "frascos"}`;
   }
-  return `${qty} ${qty === 1 ? "cx" : "cxs"}`;
+  return `${qty} ${qty === 1 ? "caixa" : "caixas"}`;
+}
+
+function describePurchase(spec, qty, productName) {
+  const name = String(productName || "").trim() || spec.label;
+  return `${formatPackQty(spec, qty)} de ${name}`;
 }
 
 function renderMatrixTable(activeMeds, quotesByStore, summary, storeDistances = {}, cep = "") {
@@ -267,11 +275,15 @@ function renderMatrixTable(activeMeds, quotesByStore, summary, storeDistances = 
       const qty = Number(spec.quantity || 1);
       const best = summary.bestPerMed[spec.key];
       const storeCells = storeNames
-        .map((store) => renderMatrixCell(quotesByStore[store]?.[spec.key], best, qty))
+        .map((store) => renderMatrixCell(quotesByStore[store]?.[spec.key], best, spec, qty))
         .join("");
 
       const bestCol = best
-        ? `<td class="cell cell--best-summary"><strong class="best-summary-price">${formatBrl(best.price * qty)}</strong><span class="best-summary-store">${escapeHtml(best.store)}</span></td>`
+        ? `<td class="cell cell--best-summary">
+            <strong class="best-summary-price">${formatBrl(best.price * qty)}</strong>
+            <div class="unit-note">${escapeHtml(describePurchase(spec, qty))}</div>
+            <span class="best-summary-store">${escapeHtml(best.store)}</span>
+          </td>`
         : '<td class="cell cell--empty"><span class="empty-dash">—</span></td>';
 
       const packQtyLabel = formatPackQty(spec, qty);
@@ -368,8 +380,8 @@ function renderOptimalPlanSection(optimalPlan, optimalTotal) {
           ({ spec, qty, quote }) => `
         <li>
           <div class="plan-item-info">
-            <strong>${escapeHtml(spec.label)}</strong> <span class="plan-qty">${qty}x</span>
-            <div class="plan-product">${escapeHtml(quote.productName)}</div>
+            <strong>${escapeHtml(describePurchase(spec, qty))}</strong>
+            ${quote.productName && quote.productName !== spec.label ? `<div class="plan-product">${escapeHtml(quote.productName)}</div>` : ""}
           </div>
           <div class="plan-right">
             <strong>${formatBrl(quote.price * qty)}</strong>
@@ -522,6 +534,7 @@ function renderMedBreakdown(activeMeds, quotesByStore, summary, cep = "") {
           }
 
           const sourceText = formatQuoteSource(quote);
+          const description = escapeHtml(describePurchase(spec, qty, quote.productName));
           return `
           <div class="rank-row">
             <div class="rank-meta">
@@ -529,7 +542,7 @@ function renderMedBreakdown(activeMeds, quotesByStore, summary, cep = "") {
                 <strong>${escapeHtml(quote.store)}</strong>
                 <a href="${safeUrl(quote.url)}" target="_blank" rel="noopener noreferrer" class="offer-link">Abrir ↗</a>
               </div>
-              <div class="rank-product" title="${escapeHtml(quote.productName)}">${escapeHtml(quote.productName)}</div>
+              <div class="rank-product" title="${description}">${description}</div>
               ${sourceText ? `<div class="source-note">${escapeHtml(sourceText)}</div>` : ""}
             </div>
             <div class="rank-track" aria-hidden="true">
@@ -948,8 +961,7 @@ export const REPORT_CSS = `
   .plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .plan-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
   .plan-list li strong { font-weight: 500; }
-  .plan-item-info { min-width: 0; }
-  .plan-qty { font-size: 12px; color: var(--ink-muted); font-weight: 500; }
+  .plan-item-info { min-width: 0; overflow-wrap: anywhere; }
   .plan-product { font-size: 12px; color: var(--ink-soft); }
   .plan-right { text-align: right; white-space: nowrap; display: flex; flex-direction: column; gap: 1px; font-variant-numeric: tabular-nums; }
   .plan-right strong { font-weight: 600; }
@@ -1022,7 +1034,7 @@ export const REPORT_CSS = `
   }
   .rank-store-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
   .rank-store-line strong { font-weight: 500; }
-  .rank-product { font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+  .rank-product { font-size: 12px; color: var(--ink-muted); overflow-wrap: anywhere; }
   .rank-track { height: 6px; background: var(--ef-trilho); border-radius: 999px; overflow: hidden; }
   .rank-bar { height: 100%; background: var(--ef-controle); border-radius: 999px; }
   .rank-bar--win { background: var(--ef-verde); }

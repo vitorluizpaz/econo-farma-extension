@@ -7,7 +7,7 @@ Este guia contém os arquivos prontos e os textos recomendados para preencher ca
 ## 1. Pacote da extensão e arquivos visuais já prontos
 
 - **Arquivo `.zip` para upload:** `dist/econo-farma-extension.zip`
-  - Contém `manifest.json` (`"manifest_version": 3`, v`1.0.2`) diretamente na raiz do `.zip`, sem pasta intermediária.
+  - Contém `manifest.json` (`"manifest_version": 3`, v`1.0.3`) diretamente na raiz do `.zip`, sem pasta intermediária.
 - **Ícone da loja (128×128 px):** `icons/icon128.png`
 - **Capturas de tela (1280×800 px, PNG 24-bit sem transparência):**
   1. `store-assets/01-painel-receita.png` — Painel lateral com receita, CEP, raio e selos SUS/REMUME/Farmácia Popular

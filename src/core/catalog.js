@@ -21,6 +21,15 @@ const DOSAGE_ITEM_PATTERN =
 // A full dosage input: one dosage, or an association such as "500 + 125 mg" or "50/12,5mg".
 const DOSAGE_INPUT_RE = new RegExp(`^${DOSAGE_ITEM_PATTERN}(?:\\s*[+/]\\s*${DOSAGE_ITEM_PATTERN})*$`, "i");
 const MAX_DOSAGE_INPUT_LENGTH = 60;
+const INLINE_SOLID_PACK_RE = /\b(\d+)\s*(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?)\b/i;
+
+// Tamanhos confirmados na seção Apresentações da bula do fabricante, em ordem decrescente.
+const VERIFIED_SOLID_PACKS = new Map([
+  // Libbs: https://www.libbs.com.br/wp-content/uploads/2015/12/doc-1.-Bula-Paciente_Velija.pdf
+  ["velija", { name: "Velija", strengthsMg: [30, 60], counts: [60, 30, 10], units: "cápsulas" }],
+  // Abbott: https://www.abbottbrasil.com.br/nossas-bulas/divalcon-er-divalproato-de-sodio.html
+  ["divalcon", { name: "Divalcon ER", form: "ER", strengthsMg: [250, 500], counts: [60, 30, 6], units: "comprimidos" }],
+]);
 
 function invalidDosageError(rawDosage) {
   return new Error(
@@ -290,6 +299,37 @@ export function createStarterMedications() {
   return [];
 }
 
+export function getMedicationPackageIssue(spec) {
+  const rule = VERIFIED_SOLID_PACKS.get(stripAccents(spec.query || "").toLowerCase().trim());
+  if (!rule || spec.isCombination || spec.expectedVolumeMl != null || (spec.packUnit && spec.packUnit !== "cp")) {
+    return "";
+  }
+  if (rule.form && (spec.form || detectReleaseForm(spec.label)).trim().toUpperCase() !== rule.form) {
+    return "";
+  }
+
+  const strength = String(spec.dosageValue || spec.dosageMg || "").trim().replace(/\s*mg$/i, "");
+  const strengthMg = Number(strength.replace(",", "."));
+  if (strength && ((spec.dosageUnit && spec.dosageUnit !== "mg") || !rule.strengthsMg.includes(strengthMg))) {
+    return "";
+  }
+
+  const count = Number(spec.expectedCount ?? spec.label?.match(INLINE_SOLID_PACK_RE)?.[1]);
+  const [maxCount] = rule.counts;
+  if (!(count > maxCount)) return "";
+
+  const name = strength ? `${rule.name} ${strengthMg} mg` : rule.name;
+  const message = `${name} tem até ${maxCount} ${rule.units} por embalagem. Você informou ${count} por embalagem.`;
+  const total = count * Number(spec.quantity ?? 1);
+  const equivalentCount = Number.isSafeInteger(total) && total > 0
+    ? rule.counts.find((size) => total % size === 0)
+    : null;
+  if (!equivalentCount) {
+    return `${message} Confira a quantidade da receita e escolha uma apresentação de ${[...rule.counts].reverse().join(", ")} ${rule.units}.`;
+  }
+  return `${message} Para comparar ${total} ${rule.units} no total, preencha “Embalagem” com ${equivalentCount} ${rule.units} e “Qtd. embalagens” com ${total / equivalentCount}.`;
+}
+
 export function createCustomMedication(input) {
   const rawInputQuery = String(input.query || "").trim();
   if (!rawInputQuery) {
@@ -368,12 +408,14 @@ export function createCustomMedication(input) {
   let expectedVolumeMl = null;
   let packUnit = "";
   let containerLabel = "";
+  const inlinePack = !liquidConc && !comboInfo.hasLiquid ? rawInputQuery.match(INLINE_SOLID_PACK_RE) : null;
   const explicitVol = Number(String(input.expectedVolumeMl ?? "").replace(",", "."));
   if (Number.isFinite(explicitVol) && explicitVol > 0) {
     expectedVolumeMl = Number(explicitVol.toFixed(2));
     packUnit = "ml";
   } else {
-    const rawPackStr = stripAccents(String(input.expectedCount ?? "")).replace(/\s+/g, " ").trim();
+    const rawPackStr = stripAccents(String(input.expectedCount ?? "")).replace(/\s+/g, " ").trim()
+      || stripAccents(inlinePack?.[0] || "");
     if (rawPackStr) {
       const volMatch = rawPackStr.match(
         /^(?:(?:\d+)\s*(?:frascos?|fr|caixas?|cxs?|un(?:id(?:ades?)?)?|amp(?:olas?)?|seringas?|ser)\s*(?:c\/\s*|com\s*|de\s*)?)?(\d+(?:[.,]\d+)?)\s*ml$/i
@@ -418,7 +460,7 @@ export function createCustomMedication(input) {
         containerLabel = boxContainerMatch[1] ? `${n} ${boxContainerMatch[2].toLowerCase()}` : boxContainerMatch[2].toLowerCase();
       } else if (cpMatch) {
         const numVal = Number(cpMatch[1]);
-        if (!Number.isFinite(numVal) || numVal <= 0) {
+        if (!Number.isSafeInteger(numVal) || numVal <= 0) {
           throw new Error("Embalagem inválida. Use um valor positivo como 30cp, 20ml ou 1 frasco.");
         }
         if ((liquidConc || comboInfo.hasLiquid) && !cpMatch[2]) {
@@ -443,7 +485,9 @@ export function createCustomMedication(input) {
   const rawQty = Number(input.quantity);
   const quantity = Number.isFinite(rawQty) && rawQty >= 1 ? Math.round(rawQty) : 1;
 
-  const cleanedNameSource = rawInputQuery
+  const cleanName = inlinePack ? rawInputQuery.replace(inlinePack[0], " ") : rawInputQuery;
+  const cleanedNameSource = cleanName
+    .replace(/\b(?:CR|ER|XR|SR|LP)\b/gi, (token) => token.toUpperCase() === form ? " " : token)
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|ui|g)\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml\b/gi, " ")
     .replace(/\b\d+(?:[.,]\d+)?\s*[+/]\s*\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|ui|g)(?:\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml)?\b/gi, " ")
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|ui|ml|g)\b/gi, " ")
@@ -485,10 +529,7 @@ export function createCustomMedication(input) {
       isCombinationText(`${rawInputQuery} ${input.label || ""} ${rawDosage}`)
   );
 
-  const slug = stripAccents(label).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  customMedicationSeq += 1;
-  return enrichMedicationSus({
-    key: input.key || `custom_${slug}_${Date.now()}_${customMedicationSeq}`,
+  const spec = {
     label,
     query: primaryQuery,
     requiredTokens: searchTerms.requiredTokens,
@@ -504,5 +545,14 @@ export function createCustomMedication(input) {
     packUnit: packUnit || (expectedVolumeMl ? "ml" : count ? "cp" : ""),
     quantity,
     enabled: true,
+  };
+  const packageIssue = getMedicationPackageIssue(spec);
+  if (packageIssue) throw new Error(packageIssue);
+
+  const slug = stripAccents(label).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  customMedicationSeq += 1;
+  return enrichMedicationSus({
+    key: input.key || `custom_${slug}_${Date.now()}_${customMedicationSeq}`,
+    ...spec,
   });
 }

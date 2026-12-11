@@ -10,6 +10,7 @@ import {
   createCustomMedication,
   createDefaultMedications,
   createStarterMedications,
+  getMedicationPackageIssue,
 } from "../src/core/catalog.js";
 import {
   deleteAccount,
@@ -105,6 +106,67 @@ test("QR JSON importa itens válidos mesmo quando outro item é inválido", () =
   assert.equal(warnings.length, 1);
 });
 
+test("Velija separa cápsulas por embalagem da quantidade de embalagens", () => {
+  const input = { query: "Velija", dosageMg: "60" };
+  assert.throws(() => createCustomMedication({ ...input, expectedCount: "120cps" }),
+    /até 60 cápsulas por embalagem.*120 cápsulas no total.*60 cápsulas.*com 2\./);
+  assert.throws(() => createCustomMedication({ query: "Velija 30mg 120 cápsulas", quantity: 2 }),
+    /Velija 30 mg.*240 cápsulas no total.*com 4\./);
+  assert.throws(() => createCustomMedication({ ...input, expectedCount: 125 }),
+    /Confira a quantidade da receita/);
+
+  const corrected = createCustomMedication({ ...input, expectedCount: "60 cápsulas", quantity: 2 });
+  assert.equal(corrected.expectedCount, 60);
+  assert.equal(corrected.quantity, 2);
+  assert.ok(matchesSpec("Velija 60mg 60 cápsulas", corrected));
+  assert.ok(!matchesSpec("Velija 30mg 60 cápsulas", corrected));
+  assert.ok(!matchesSpec("Velija 60mg 30 cápsulas", corrected));
+  assert.equal(createCustomMedication({ query: "Velija 60mg 60cps" }).label, "Velija 60mg 60cps");
+  assert.equal(createCustomMedication({ query: "Outro medicamento", dosageMg: 60, expectedCount: 120 }).expectedCount, 120);
+
+  assert.match(getMedicationPackageIssue({ query: "velija", dosageMg: "60mg", expectedCount: 120 }), /até 60/);
+  assert.match(getMedicationPackageIssue({ query: "velija", label: "Velija 60mg 120cps" }), /até 60/);
+});
+
+test("importação de texto e QR JSON sinaliza embalagens de Velija acima da maior apresentação", () => {
+  const observations = [];
+  const fromText = parsePrescriptionText("Velija 60mg 120cps\nVelija 60mg 2 caixas com 60 cápsulas", observations);
+  assert.equal(fromText.length, 1);
+  assert.equal(fromText[0].expectedCount, 60);
+  assert.equal(fromText[0].quantity, 2);
+  assert.equal(observations.length, 1);
+  assert.match(observations[0], /Item 1 não importado.*120 cápsulas no total.*com 2\./);
+
+  const warnings = [];
+  const fromQr = parsePrescriptionText(JSON.stringify([
+    { name: "Velija", dosageMg: 30, expectedCount: 120 },
+    { name: "Velija", dosageMg: 30, expectedCount: 60, quantity: 2 },
+  ]), warnings);
+  assert.equal(fromQr.length, 1);
+  assert.equal(fromQr[0].quantity, 2);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Velija 30 mg.*até 60 cápsulas/);
+});
+
+test("Divalcon ER 500mg sinaliza uma caixa de 120 e compara duas caixas de 60 na mesma formulação", () => {
+  const invalid = "divalcon er 500mg 120cps";
+  const message = /Divalcon ER 500 mg tem até 60 comprimidos por embalagem.*120 comprimidos no total.*60 comprimidos.*com 2\./;
+  assert.throws(() => createCustomMedication({ query: invalid }), message);
+  assert.throws(() => createCustomMedication({ query: "Divalcon", form: "ER", dosageMg: 500, expectedCount: 120 }), message);
+  assert.match(getMedicationPackageIssue({ query: "divalcon", label: "Divalcon ER 500mg 120cps", dosageMg: "500", expectedCount: 120 }), message);
+  assert.equal(getMedicationPackageIssue({ query: "divalcon", label: "Divalcon 500mg 120cps", dosageMg: "500", expectedCount: 120 }), "");
+
+  const warnings = [];
+  assert.deepEqual(parsePrescriptionText(invalid, warnings), []);
+  assert.match(warnings[0], message);
+  const corrected = createCustomMedication({ query: "divalcon er 500mg 60cps", quantity: 2 });
+  assert.equal(corrected.label, "Divalcon ER 500mg 60cps");
+  assert.equal(corrected.expectedCount * corrected.quantity, 120);
+  assert.ok(matchesSpec("Divalcon ER 500mg 60 comprimidos revestidos", corrected));
+  assert.ok(!matchesSpec("Divalcon 500mg 60 comprimidos revestidos", corrected));
+  assert.ok(!matchesSpec("Divalcon ER 250mg 60 comprimidos revestidos", corrected));
+});
+
 test("embalagens líquidas (Rivotril 2,5mg/ml 20ml, Amoxicilina 250mg/5ml 150ml) são importadas, casadas e separadas de comprimidos", () => {
   const warnings = [];
   const parsed = parsePrescriptionText([
@@ -178,7 +240,7 @@ test("embalagens líquidas (Rivotril 2,5mg/ml 20ml, Amoxicilina 250mg/5ml 150ml)
   assert.ok(matchesSpec("Rivotril 2mg 30 Comprimidos", solidRivotril));
   assert.ok(!matchesSpec("Rivotril 2,5mg/ml Gotas 20ml", solidRivotril));
 
-  // Relatório exibe "fr" / "frs" para apresentações líquidas
+  // O relatório identifica a quantidade de frascos para apresentações líquidas.
   const html = buildComparisonHtml(
     [rivotril],
     {
@@ -195,7 +257,7 @@ test("embalagens líquidas (Rivotril 2,5mg/ml 20ml, Amoxicilina 250mg/5ml 150ml)
     },
     "01310000"
   );
-  assert.match(html, /2 frs/);
+  assert.match(html, /2 frascos de Rivotril/);
 });
 
 test("estoque JSON e DOM atual têm precedência sobre preços de catálogo desatualizados", () => {
@@ -841,6 +903,26 @@ test("summarizeQuotes e buildComparisonHtml calculam totais, SUS e sanitizam HTM
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
   assert.ok(!html.includes("javascript:alert(1)"));
+});
+
+test("relatório associa os subtotais à quantidade e à apresentação de cada medicamento", () => {
+  const meds = [
+    { key: "dipirona", label: "Dipirona 500mg", quantity: 2 },
+    { key: "gotas", label: "Dipirona gotas 20ml", quantity: 1, expectedVolumeMl: 20 },
+    { key: "ampola", label: "Dipirona 2ml, 1 ampola", quantity: 2, expectedVolumeMl: 2 },
+  ];
+  const quotes = Object.fromEntries(meds.map(({ key, label }, index) => [key, {
+    store: "Farmácia A",
+    productName: label,
+    price: [15, 8, 9][index],
+  }]));
+  const html = buildComparisonHtml(meds, { "Farmácia A": quotes }, "88010000");
+  assert.match(html, /class="best-summary-price">R\$ 30,00<\/strong>\s*<div class="unit-note">2 caixas de Dipirona 500mg/);
+  assert.match(html, /<strong>2 caixas de Dipirona 500mg<\/strong>\s*<\/div>\s*<div class="plan-right">\s*<strong>R\$ 30,00/);
+  assert.match(html, /R\$ 15,00 por embalagem/);
+  assert.match(html, /1 frasco de Dipirona gotas 20ml/);
+  assert.match(html, /2 embalagens de Dipirona 2ml, 1 ampola/);
+  assert.match(html, /class="plan-subtotal">R\$ 56,00/);
 });
 
 test("parsePrescriptionText extrai medicamentos, laboratório, caixas e status SUS automaticamente", () => {
