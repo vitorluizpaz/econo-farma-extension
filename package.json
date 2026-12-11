@@ -2,7 +2,7 @@
   "name": "econo-farma-extension",
   "version": "1.0.2",
   "private": true,
-  "description": "EconoFarma — Extensão Chrome MV3 comparadora de preços de medicamentos por CEP com suporte a PBM logado, Farmácia Popular e SUS (RENAME/CEAF).",
+  "description": "Comprimi — Extensão Chrome MV3 comparadora de preços de medicamentos por CEP com suporte a PBM logado, Farmácia Popular e SUS (RENAME/CEAF).",
   "type": "module",
   "engines": {
     "node": ">=22"

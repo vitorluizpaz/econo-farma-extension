@@ -1108,7 +1108,7 @@ export function buildReportMainHtml(
 
   return `
   <main class="container">
-    <div class="report-brand">${BRAND_SYMBOL_SVG}<span>EconoFarma</span></div>
+    <div class="report-brand">${BRAND_SYMBOL_SVG}<span>Comprimi</span></div>
     <header class="report-header">
       <div>
         <span class="report-kicker">Comparativo Regional de Receita</span>

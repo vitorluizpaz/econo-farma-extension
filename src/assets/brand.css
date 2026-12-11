@@ -1,5 +1,5 @@
 /*
- * EconoFarma brand tokens (Manual da marca v1.0, December 2026).
+ * Comprimi brand tokens (Manual da marca v1.0, December 2026).
  * The side panel and the report page load this file.
  * src/core/report_html.js copies the same tokens into REPORT_CSS for the exported HTML.
  * A unit test makes sure that both copies stay equal.

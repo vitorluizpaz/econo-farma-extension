@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the EconoFarma extension icons from the brand manual (section 01 Logo).
+// Draws the Comprimi extension icons from the brand manual (section 01 Logo).
 // Usage: node scripts/generate-icons.mjs
 //
 // Construction on a 24 x 24 grid: rounded square with corner radius 6 (25 %),

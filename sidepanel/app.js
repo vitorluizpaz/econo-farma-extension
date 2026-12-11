@@ -243,7 +243,7 @@ function getInitials(name) {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (parts.length === 0) return "EF";
+  if (parts.length === 0) return "CO";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
@@ -1652,7 +1652,7 @@ function wireEvents() {
         els.authSignupForm.reset();
         setAuthTab("login");
         els.authLoginEmail.value = email;
-        setAuthStatus("Conta criada! Confirme seu e-mail para entrar no EconoFarma.");
+        setAuthStatus("Conta criada! Confirme seu e-mail para entrar no Comprimi.");
         return;
       }
       await enterAuthenticatedApp(account);

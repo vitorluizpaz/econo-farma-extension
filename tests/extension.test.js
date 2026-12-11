@@ -322,7 +322,7 @@ test("SUS exige conferência de apresentações sem validação exata e relatór
 test("manifest.json e ícones existem e têm estrutura MV3 válida", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.match(manifest.name, /^EconoFarma\b/);
+  assert.match(manifest.name, /^Comprimi\b/);
   assert.ok(manifest.name.length > 0 && manifest.name.length <= 75);
   assert.ok(manifest.description.length > 0 && manifest.description.length <= 132);
   assert.equal(manifest.minimum_chrome_version, "116");

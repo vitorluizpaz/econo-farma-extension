@@ -180,7 +180,7 @@ export async function geocodeCep(rawCep, fetchImpl = fetch) {
       const resp = await fetchImpl(
         `https://nominatim.openstreetmap.org/search?format=json&${qs}&limit=1`,
         {
-          headers: { Accept: "application/json", "User-Agent": "EconoFarma/1.0" },
+          headers: { Accept: "application/json", "User-Agent": "Comprimi/1.0" },
           signal: makeTimeoutSignal(5500),
         }
       );
@@ -234,7 +234,7 @@ export async function findNearbyPharmacies(geo, radiusKm, fetchImpl = fetch) {
 
   const [nomRes, photonRes] = await Promise.allSettled([
     fetchImpl(nomUrl, {
-      headers: { Accept: "application/json", "User-Agent": "EconoFarma/1.0" },
+      headers: { Accept: "application/json", "User-Agent": "Comprimi/1.0" },
       signal: makeTimeoutSignal(6500),
     }).then((r) => (r.ok ? r.json() : [])),
     fetchImpl(photonUrl, {

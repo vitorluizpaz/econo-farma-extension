@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacidade — EconoFarma</title>
+  <title>Privacidade — Comprimi</title>
   <link rel="stylesheet" href="src/assets/brand.css">
   <style>
     /* Brand tokens (--ef-*) come from src/assets/brand.css. The fallbacks keep the page readable without it. */
@@ -24,13 +24,13 @@
 </head>
 <body>
 <main>
-  <h1><svg class="brand-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="brand-symbol__square" width="24" height="24" rx="6"/><path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/></svg>Privacidade no EconoFarma</h1>
-  <p>Esta política descreve o tratamento de dados pela extensão <strong>EconoFarma — Comparador de Preços</strong>, versão 1.0.2. Atualizada em 9 de dezembro de 2026.</p>
+  <h1><svg class="brand-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="brand-symbol__square" width="24" height="24" rx="6"/><path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/></svg>Privacidade no Comprimi</h1>
+  <p>Esta política descreve o tratamento de dados pela extensão <strong>Comprimi — Comparador de Preços</strong>, versão 1.0.2. Atualizada em 9 de dezembro de 2026.</p>
 
   <h2>Dados usados e finalidade</h2>
   <p>Ao criar uma conta na extensão, você informa nome completo, e-mail e senha. Quando a sincronização em nuvem está ativa, a autenticação e a sincronização da sua lista de medicamentos, CEP, raio de distância e preferências entre dispositivos ocorrem via HTTPS no projeto Supabase da extensão (<code>dxalkiwhoqdrzbjpozeh.supabase.co</code>), com isolamento estrito por usuário (Row Level Security). Em modo local, a senha é protegida no navegador com salt aleatório e derivação PBKDF2-SHA256.</p>
   <p>A extensão utiliza o CEP, o raio de distância escolhido, os medicamentos, suas dosagens/concentrações, apresentações e quantidades para comparar preços nas farmácias selecionadas e gerar o relatório comparativo. A lista de medicamentos constitui informação de saúde; o CEP é usado para selecionar redes regionais e simular ofertas locais.</p>
-  <p>Quando você seleciona um raio em quilômetros, a extensão envia apenas o CEP e as coordenadas aproximadas (junto ao cabeçalho identificador <code>User-Agent: EconoFarma/1.0</code>) para serviços públicos de geocodificação e mapas (AwesomeAPI CEP, BrasilAPI, ViaCEP, OpenStreetMap Nominatim e Photon) para localizar filiais próximas. Nenhum medicamento, nome ou dado da conta é enviado a esses serviços.</p>
+  <p>Quando você seleciona um raio em quilômetros, a extensão envia apenas o CEP e as coordenadas aproximadas (junto ao cabeçalho identificador <code>User-Agent: Comprimi/1.0</code>) para serviços públicos de geocodificação e mapas (AwesomeAPI CEP, BrasilAPI, ViaCEP, OpenStreetMap Nominatim e Photon) para localizar filiais próximas. Nenhum medicamento, nome ou dado da conta é enviado a esses serviços.</p>
   <p>Arquivos de receita digital (PDF), imagens com QR Code, texto colado e links de validação são processados localmente no dispositivo. O arquivo original e o texto integral permanecem apenas na memória da extensão durante a importação.</p>
 
   <h2>Dados enviados às farmácias</h2>
@@ -44,16 +44,16 @@
 
   <h2>Pagamentos externos e caráter informativo</h2>
   <p>A extensão oferece um teste gratuito e um plano opcional de <strong>Acesso Vitalício (R$ 30,00 — pagamento único, até 20 comparações/mês)</strong>. A venda é realizada diretamente pelo desenvolvedor (não pelo Google) e o pagamento é processado externamente pelo <strong>Mercado Pago</strong> via HTTPS usando apenas seu identificador de usuário e e-mail; a extensão não coleta nem armazena dados de cartão ou dados bancários.</p>
-  <p>O EconoFarma é uma ferramenta exclusivamente informativa de comparação de preços e referência pública (SUS, RENAME, CEAF, Farmácia Popular e REMUME municipal). Ele não substitui orientação médica ou farmacêutica, e preços/estoques devem ser confirmados diretamente na farmácia.</p>
+  <p>O Comprimi é uma ferramenta exclusivamente informativa de comparação de preços e referência pública (SUS, RENAME, CEAF, Farmácia Popular e REMUME municipal). Ele não substitui orientação médica ou farmacêutica, e preços/estoques devem ser confirmados diretamente na farmácia.</p>
 
   <h2>Conformidade com Uso Limitado (Chrome Web Store)</h2>
-  <p>O uso e a transferência de informações recebidas por meio de APIs do Google/Chrome pelo EconoFarma observam rigorosamente a <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/" target="_blank" rel="noopener">Política de Dados do Usuário da Chrome Web Store</a>, incluindo os requisitos de <strong>Uso Limitado (Limited Use)</strong>. Os dados são utilizados exclusivamente para fornecer e sincronizar as funcionalidades declaradas de comparação de preços e relatório. A extensão não vende dados de usuários, não utiliza dados de saúde ou de navegação para publicidade, perfilamento ou análise de crédito e não possui telemetria ou anúncios.</p>
+  <p>O uso e a transferência de informações recebidas por meio de APIs do Google/Chrome pelo Comprimi observam rigorosamente a <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/" target="_blank" rel="noopener">Política de Dados do Usuário da Chrome Web Store</a>, incluindo os requisitos de <strong>Uso Limitado (Limited Use)</strong>. Os dados são utilizados exclusivamente para fornecer e sincronizar as funcionalidades declaradas de comparação de preços e relatório. A extensão não vende dados de usuários, não utiliza dados de saúde ou de navegação para publicidade, perfilamento ou análise de crédito e não possui telemetria ou anúncios.</p>
 
   <h2>Permissões utilizadas</h2>
   <p><code>storage</code> armazena sessão, preferências e última comparação; <code>sidePanel</code> exibe o painel lateral da extensão; <code>scripting</code> extrai preços das abas das farmácias abertas quando você clica em Comparar; as permissões de host restringem-se exclusivamente às 14 redes de farmácias, ao projeto Supabase da extensão (<code>dxalkiwhoqdrzbjpozeh.supabase.co</code>) e aos serviços públicos de CEP/mapa usados no filtro de raio.</p>
 
   <h2>Contato</h2>
-  <p>O responsável pela extensão é o desenvolvedor identificado na página do EconoFarma na Chrome Web Store. Utilize o canal de suporte informado nessa página para solicitações de privacidade ou dúvidas sobre seus dados.</p>
+  <p>O responsável pela extensão é o desenvolvedor identificado na página do Comprimi na Chrome Web Store. Utilize o canal de suporte informado nessa página para solicitações de privacidade ou dúvidas sobre seus dados.</p>
 </main>
 </body>
 </html>

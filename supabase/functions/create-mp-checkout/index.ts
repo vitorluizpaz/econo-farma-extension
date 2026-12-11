@@ -74,8 +74,8 @@ Deno.serve(async (req) => {
   const preferencePayload = {
     items: [
       {
-        id: "econofarma-vitalicio",
-        title: "EconoFarma — Acesso Vitalício",
+        id: "comprimi-vitalicio",
+        title: "Comprimi — Acesso Vitalício",
         description: "Comparação de receitas médicas em até 14 farmácias (uso justo 20/mês)",
         quantity: 1,
         currency_id: "BRL",
@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
       plan: "lifetime",
     },
     notification_url: `${supabaseUrl}/functions/v1/mp-webhook`,
-    statement_descriptor: "ECONOFARMA",
+    statement_descriptor: "COMPRIMI",
   };
 
   const mpResp = await fetch("https://api.mercadopago.com/checkout/preferences", {

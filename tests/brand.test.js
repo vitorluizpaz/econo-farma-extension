@@ -1,4 +1,4 @@
-/** Testes da identidade visual (manual da marca EconoFarma v1.0). */
+/** Testes da identidade visual (manual da marca Comprimi v1.0). */
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,4 +1,4 @@
-# Kit de Submissão — Chrome Web Store (`EconoFarma — Comparador de Preços`)
+# Kit de Submissão — Chrome Web Store (`Comprimi — Comparador de Preços`)
 
 Este guia contém os arquivos prontos e os textos recomendados para preencher cada aba do **Painel de controle do desenvolvedor da Chrome Web Store** (`https://chrome.google.com/webstore/devconsole`).
 
@@ -26,13 +26,13 @@ Já publicada via GitHub Pages no repositório público separado `vitorluizpaz/e
 
 ### B) Conta de teste funcional para o revisor do Google
 Ao abrir a extensão pela primeira vez, ela exibe a tela de login/cadastro (`auth-view`).
-- **Importante:** se a opção **Confirm email** estiver ligada no painel do Supabase, crie **uma conta pré-confirmada** especificamente para revisão (ex.: `revisor@econofarma...` com uma senha dedicada) e coloque esse login e senha nas **Instruções de teste** abaixo — ou deixe **Confirm email** desligado durante o processo de análise para que o revisor consiga criar uma conta de teste na hora sem travar na caixa de entrada.
+- **Importante:** se a opção **Confirm email** estiver ligada no painel do Supabase, crie **uma conta pré-confirmada** especificamente para revisão (ex.: `revisor@comprimi...` com uma senha dedicada) e coloque esse login e senha nas **Instruções de teste** abaixo — ou deixe **Confirm email** desligado durante o processo de análise para que o revisor consiga criar uma conta de teste na hora sem travar na caixa de entrada.
 
 ---
 
 ## 3. Detalhes da loja (Store Listing)
 
-- **Título:** `EconoFarma — Comparador de Preços` *(já vem do `manifest.json`)*
+- **Título:** `Comprimi — Comparador de Preços` *(já vem do `manifest.json`)*
 - **Resumo (até 132 caracteres):**
   `Compare preços por CEP em farmácias do Brasil, leitura de receita digital e notificação de medicamentos fornecidos pelo SUS.`
 - **Categoria:** `Shopping` *(Compras)*
@@ -40,7 +40,7 @@ Ao abrir a extensão pela primeira vez, ela exibe a tela de login/cadastro (`aut
 - **Descrição detalhada (copiar e colar):**
 
 ```text
-O EconoFarma ajuda você a comparar preços de receitas médicas em até 14 redes de farmácias do Brasil direto pelo painel lateral do Chrome, calculando tanto a melhor compra combinada quanto a melhor compra em uma única loja.
+O Comprimi ajuda você a comparar preços de receitas médicas em até 14 redes de farmácias do Brasil direto pelo painel lateral do Chrome, calculando tanto a melhor compra combinada quanto a melhor compra em uma única loja.
 
 PRINCIPAIS RECURSOS
 • Comparação por CEP e raio de distância (1 km a 25 km): adapta automaticamente as farmácias regionais para o seu CEP e encontra filiais próximas.
@@ -103,7 +103,7 @@ Marcar apenas o que a extensão realmente usa:
 Cole no campo **Test instructions** (~433 caracteres já contando um e-mail/senha de exemplo; troque pelos dados da conta criada no Supabase):
 
 ```text
-1. Abra o painel lateral no ícone do EconoFarma.
+1. Abra o painel lateral no ícone do Comprimi.
 2. Entre com a conta de teste:
 Email: [SEU_EMAIL_DE_TESTE]
 Senha: [SUA_SENHA]

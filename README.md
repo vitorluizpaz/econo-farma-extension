@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="icons/icon128.png" alt="Logo EconoFarma" width="88" height="88" />
+<img src="icons/icon128.png" alt="Logo Comprimi" width="88" height="88" />
 
-# EconoFarma — Comparador de Preços de Medicamentos (Chrome MV3)
+# Comprimi — Comparador de Preços de Medicamentos (Chrome MV3)
 
 **Compare toda a sua receita médica por CEP em até 14 redes de farmácias do Brasil, aproveite preços com seu PBM/CPF logado e identifique automaticamente medicamentos gratuitos pelo SUS.**
 
@@ -23,13 +23,13 @@
 
 ## Visão geral
 
-O **EconoFarma** é uma extensão **Google Chrome Manifest V3** (zero-build em ES Modules) projetada para quem compra receitas contínuas ou múltiplas apresentações. Em vez de pesquisar manualmente farmácia por farmácia, ela consulta **em paralelo** redes regionais e abas logadas no navegador, aplica regras rigorosas contra erros de dosagem/caixa e mostra se vale mais comprar **tudo em uma única loja** ou **dividir a receita (compra combinada)**.
+O **Comprimi** é uma extensão **Google Chrome Manifest V3** (zero-build em ES Modules) projetada para quem compra receitas contínuas ou múltiplas apresentações. Em vez de pesquisar manualmente farmácia por farmácia, ela consulta **em paralelo** redes regionais e abas logadas no navegador, aplica regras rigorosas contra erros de dosagem/caixa e mostra se vale mais comprar **tudo em uma única loja** ou **dividir a receita (compra combinada)**.
 
 <div align="center">
 
 | Painel da Receita & Raio | Relatório Comparativo | SUS, REMUME & Combinados |
 | :---: | :---: | :---: |
-| <img src="store-assets/01-painel-receita.png" alt="Painel lateral do EconoFarma" width="260" /> | <img src="store-assets/02-relatorio-comparativo.png" alt="Relatório comparativo de preços" width="260" /> | <img src="store-assets/03-sus-remume-combinados.png" alt="Selos SUS, REMUME e medicamentos combinados" width="260" /> |
+| <img src="store-assets/01-painel-receita.png" alt="Painel lateral do Comprimi" width="260" /> | <img src="store-assets/02-relatorio-comparativo.png" alt="Relatório comparativo de preços" width="260" /> | <img src="store-assets/03-sus-remume-combinados.png" alt="Selos SUS, REMUME e medicamentos combinados" width="260" /> |
 
 </div>
 
@@ -54,7 +54,7 @@ O **EconoFarma** é uma extensão **Google Chrome Manifest V3** (zero-build em E
 ## Principais diferenciais
 
 1. **Preços reais de PBM / convênio no seu Chrome**  
-   Para redes com login e programa de benefícios (**Panvel**, **Droga Raia**, **Drogasil**, **Farmácias Nissei** e **Drogaria Araujo**), o EconoFarma lê os preços usando a sessão já autenticada e o CEP definidos por você no próprio navegador.
+   Para redes com login e programa de benefícios (**Panvel**, **Droga Raia**, **Drogasil**, **Farmácias Nissei** e **Drogaria Araujo**), o Comprimi lê os preços usando a sessão já autenticada e o CEP definidos por você no próprio navegador.
 2. **Simulação regional por CEP e filtro por raio (1 km a 25 km)**  
    Geocodifica o CEP (**AwesomeAPI**, **BrasilAPI**, **ViaCEP**) e localiza filiais dentro do raio escolhido via **OpenStreetMap Nominatim / Photon**, evitando resultados fora do seu município e exibindo a distância aproximada por rede.
 3. **Motor de correspondência específico para medicamentos brasileiros**  
@@ -140,13 +140,13 @@ econo-farma-extension/
 ├── STORE_SUBMISSION.md                   # Checklist e textos prontos da Chrome Web Store
 ├── .github/                              # Workflows de CI, CodeQL, release e Dependabot
 ├── scripts/                              # Pacote .zip, validação, versão e envio à Chrome Web Store
-├── icons/                                # Ícones do EconoFarma (16px, 48px, 128px)
+├── icons/                                # Ícones do Comprimi (16px, 48px, 128px)
 ├── store-assets/                         # Capturas 1280x800 e banner 440x280 da loja
 ├── background/
 │   └── service_worker.js                 # Service Worker MV3 (Side Panel)
 ├── sidepanel/
 │   ├── index.html                        # Interface do painel lateral (auth, receita, cupom)
-│   ├── styles.css                        # Design system claro EconoFarma
+│   ├── styles.css                        # Design system claro Comprimi
 │   └── app.js                            # Controlador, buscas paralelas e extração PBM
 ├── report/
 │   ├── report.html                       # Relatório completo em nova aba
@@ -184,7 +184,7 @@ econo-farma-extension/
 1. Abra `chrome://extensions` no Google Chrome (**116+**).
 2. Ative o **Modo do desenvolvedor** no canto superior direito.
 3. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta `econo-farma-extension`.
-4. Clique no ícone do **EconoFarma** na barra do Chrome para abrir o painel lateral:
+4. Clique no ícone do **Comprimi** na barra do Chrome para abrir o painel lateral:
    - Crie sua conta ou entre na sua conta existente (1 comparação grátis até 3 medicamentos).
    - Informe o **CEP** e o **Raio máximo** (1 a 25 km).
    - Adicione medicamentos em **+ Adicionar** ou importe uma receita em **Receita QR/PDF**.
@@ -211,7 +211,7 @@ econo-farma-extension/
 ```sql
 -- Exemplo: cupom de uso único sem expiração (ou defina max_uses / expires_at)
 insert into public.activation_codes (code, max_uses, expires_at)
-values ('ECONO-VIP-2026', 1, null)
+values ('COMPRIMI-VIP-2026', 1, null)
 on conflict (code) do update
   set max_uses = 1,
       uses_count = 0,

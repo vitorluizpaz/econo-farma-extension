@@ -49,7 +49,7 @@ async function render() {
     root.innerHTML = `
       <div class="empty-state">
         <h2>Sessão encerrada</h2>
-        <p>Faça login na extensão EconoFarma para visualizar o comparativo.</p>
+        <p>Faça login na extensão Comprimi para visualizar o comparativo.</p>
       </div>`;
     return;
   }
@@ -60,7 +60,7 @@ async function render() {
     root.innerHTML = `
       <div class="empty-state">
         <h2>Nenhuma comparação encontrada ainda</h2>
-        <p>Abra o painel lateral da extensão EconoFarma e clique em <strong>Comparar Preços Agora</strong>.</p>
+        <p>Abra o painel lateral da extensão Comprimi e clique em <strong>Comparar Preços Agora</strong>.</p>
       </div>`;
     return;
   }
