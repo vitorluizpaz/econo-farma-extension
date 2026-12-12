@@ -246,11 +246,14 @@ npm run check
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | PR, push na `main`, manual | ESLint, actionlint, testes no Node 22 e 24, gera e valida o `.zip` (artefato por 14 dias) |
 | [`codeql.yml`](.github/workflows/codeql.yml) | PR, push na `main`, toda segunda | Análise de segurança do JavaScript/TypeScript (inclui as Edge Functions) e dos workflows |
-| [`release.yml`](.github/workflows/release.yml) | push de tag `vX.Y.Z` | Roda o CI, gera o `.zip` + SHA-256, atesta a proveniência, cria o GitHub Release e, com as credenciais configuradas, envia para a Chrome Web Store |
+| [`release.yml`](.github/workflows/release.yml) | Nova tag `vX.Y.Z` enviada ao GitHub | Roda o CI, gera o `.zip` + SHA-256, atesta a proveniência, cria o GitHub Release e, com as credenciais configuradas, envia para a Chrome Web Store |
+| [`cws-queue.yml`](.github/workflows/cws-queue.yml) | A cada 30 minutos ou manualmente | Tenta enviar a release com a tag de versão mais recente quando a loja libera a revisão |
 
 O Dependabot abre PRs semanais para as GitHub Actions (fixadas por SHA) e para as dependências npm.
 
 ### Publicar uma versão
+
+O push de commits na `main` roda as verificações. Para iniciar uma nova submissão à Chrome Web Store, crie e envie uma tag de versão.
 
 ```bash
 npm ci
@@ -277,7 +280,7 @@ Configuração única pelo administrador:
 
 Se já houver integração OAuth, é possível usar os três secrets `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` e `CWS_REFRESH_TOKEN` no lugar do JSON. Se o JSON estiver presente, ele tem prioridade. Credenciais e IDs também podem ficar no environment `chrome-web-store`; o sinalizador `CWS_PUBLISH` deve ficar no repositório.
 
-O envio possui limite de tempo, espera o processamento assíncrono do ZIP e só submete após o upload concluir. Uma reexecução reconhece a versão já publicada ou em revisão. Se outra versão estiver em revisão ou aguardando publicação manual, o job para com uma mensagem, sem cancelar a submissão existente. Os envios à loja são serializados para não disputar o mesmo rascunho.
+O envio possui limite de tempo, espera o processamento assíncrono do ZIP e só submete após o upload concluir. Uma reexecução reconhece a versão já publicada ou em revisão. Se outra versão ocupar a fila de revisão, o workflow agendado tenta enviar a release já marcada quando a loja liberar a fila. Os envios à loja são serializados para não disputar o mesmo rascunho.
 
 Para acompanhar, abra **Actions → Release → Chrome Web Store**. Se faltar configuração, o job informa os nomes das variáveis ausentes. Não é preciso compartilhar as chaves com quem cria as tags.
 

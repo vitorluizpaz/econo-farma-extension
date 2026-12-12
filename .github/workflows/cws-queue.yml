@@ -68,5 +68,6 @@ jobs:
           zip="econo-farma-extension-${TAG}.zip"
           gh release download "$TAG" -p "$zip" -p "${zip}.sha256" -D dist --clobber
           (cd dist && sha256sum -c "${zip}.sha256")
+          git switch --detach "refs/tags/$TAG"
           npm run validate -- --tag "$TAG" --zip "dist/${zip}"
           node scripts/cws-publish.mjs --skip-if-busy "dist/${zip}"
