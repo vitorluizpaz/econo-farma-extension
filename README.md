@@ -2,7 +2,7 @@
 
 <img src="icons/icon128.png" alt="Logo Comprimi" width="88" height="88" />
 
-# Comprimi — Comparador de Preços de Medicamentos (Chrome MV3)
+# Comprimi — Comparador de Preços em Farmácias
 
 **Compare toda a sua receita médica por CEP em até 14 redes de farmácias do Brasil, aproveite preços com seu PBM/CPF logado e identifique automaticamente medicamentos gratuitos pelo SUS.**
 

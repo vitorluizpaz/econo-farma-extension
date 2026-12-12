@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Comprimi — Comparador de Preços",
+  "name": "Comprimi — Comparador de Preços em Farmácias",
   "version": "1.0.4",
   "minimum_chrome_version": "116",
   "description": "Compare preços por CEP em farmácias do Brasil, leitura de receita digital e notificação de medicamentos fornecidos pelo SUS.",

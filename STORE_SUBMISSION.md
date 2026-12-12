@@ -1,4 +1,4 @@
-# Kit de Submissão — Chrome Web Store (`Comprimi — Comparador de Preços`)
+# Kit de Submissão — Chrome Web Store (`Comprimi — Comparador de Preços em Farmácias`)
 
 Este guia contém os arquivos prontos e os textos recomendados para preencher cada aba do **Painel de controle do desenvolvedor da Chrome Web Store** (`https://chrome.google.com/webstore/devconsole`).
 
@@ -32,7 +32,7 @@ Ao abrir a extensão pela primeira vez, ela exibe a tela de login/cadastro (`aut
 
 ## 3. Detalhes da loja (Store Listing)
 
-- **Título:** `Comprimi — Comparador de Preços` *(já vem do `manifest.json`)*
+- **Título:** `Comprimi — Comparador de Preços em Farmácias` *(já vem do `manifest.json`)*
 - **Resumo (até 132 caracteres):**
   `Compare preços por CEP em farmácias do Brasil, leitura de receita digital e notificação de medicamentos fornecidos pelo SUS.`
 - **Categoria:** `Shopping` *(Compras)*
