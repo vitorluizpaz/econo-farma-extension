@@ -106,7 +106,7 @@ Antes da compra privada, [`sus_catalog.js`](src/core/sus_catalog.js) classifica 
 
 | Recurso | Plano Gratuito | Acesso Vitalício (R$ 30,00 — pagamento único) |
 | :--- | :--- | :--- |
-| Comparações | **1 comparação gratuita** | **Até 20 comparações/mês** *(uso justo, renova todo dia 1º)* |
+| Comparações | **1 comparação gratuita** | **Comparações ilimitadas** |
 | Itens por receita | Até **3 medicamentos** | **Sem limite** |
 | Redes consultadas | Até 14 redes (VTEX + PBM) | Até 14 redes (VTEX + PBM) |
 | Raio por CEP, PDF/QR, SUS e REMUME | Sim | Sim |
@@ -114,6 +114,11 @@ Antes da compra privada, [`sus_catalog.js`](src/core/sus_catalog.js) classifica 
 
 - **Checkout Mercado Pago:** desbloqueio automático (Pix ou cartão) via Edge Functions `create-mp-checkout` + `mp-webhook`.
 - **Cupons vitalícios:** botão **"Tenho um cupom"** no rodapé da extensão e no card do plano, validados no servidor via RPC `redeem_activation_code` (`max_uses` e `expires_at`).
+
+O plano gratuito continua com 1 comparação de até 3 medicamentos por navegador. Apenas contas com Acesso Vitalício ativo (pagamento ou cupom) têm comparações ilimitadas e sem limite de medicamentos. Novos cadastros começam no plano gratuito.
+
+Para remover a cota mensal do vitalício em um banco existente, execute `supabase/migrations/20261212_unlimited_lifetime.sql`. O RPC legado continua disponível e devolve contador zero para vitalícios, sem promover contas gratuitas. `20261212_restore_free_plan.sql` corrige especificamente a liberação geral indevida de 12/12/2026, preservando pagamentos, cupons e o histórico do teste gratuito.
+
 
 ---
 
@@ -155,8 +160,8 @@ econo-farma-extension/
 │   ├── auth.js                           # Autenticação unificada (Supabase ou PBKDF2 local)
 │   ├── supabase_auth.js                  # Cliente leve Supabase Auth + PostgREST
 │   ├── supabase_config.js                # URL e chave pública publishable do Supabase
-│   ├── freemium.js                       # Controle Freemium, cota mensal, cupons e Mercado Pago
-│   ├── freemium_config.js                # Parâmetros do plano (3 meds grátis, R$ 30, 20/mês)
+│   ├── freemium.js                       # Teste gratuito, vitalício ilimitado, cupons e Mercado Pago
+│   ├── freemium_config.js                # Parâmetros do plano (3 meds grátis, R$ 30, vitalício ilimitado)
 │   ├── catalog.js                        # Catálogo das 14 redes e parser de criação manual
 │   ├── regions.js                        # Mapeamento de UF/região por CEP
 │   ├── radius.js                         # Geocodificação de CEP e filtro geográfico por raio (km)

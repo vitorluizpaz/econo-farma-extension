@@ -53,7 +53,7 @@ PRINCIPAIS RECURSOS
 
 PLANOS
 • Teste gratuito: 1 comparação completa de até 3 medicamentos por navegador.
-• Acesso Vitalício opcional (pagamento único de R$ 30,00 via Mercado Pago): comparações sem limite de medicamentos por receita (uso justo de até 20 comparações/mês).
+• Acesso Vitalício opcional (pagamento único de R$ 30,00 via Mercado Pago): comparações ilimitadas e sem limite de medicamentos por receita.
 
 AVISO INFORMATIVO
 Ferramenta exclusivamente informativa. Não substitui orientação médica ou farmacêutica. Confirme preços, estoque e regras de dispensação diretamente na farmácia ou UBS.

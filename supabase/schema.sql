@@ -1,5 +1,5 @@
 -- Execute este script no SQL Editor do seu projeto Supabase.
--- Ele cria a tabela de dados por usuário, controle Freemium / Acesso Vitalício (R$ 30,00),
+-- Ele cria dados por usuário, teste gratuito e Acesso Vitalício ilimitado após ativação,
 -- trava anti-burla por dispositivo e a função de exclusão da própria conta.
 
 create table if not exists public.user_states (
@@ -157,7 +157,7 @@ $$;
 revoke all on function public.get_my_entitlement(text) from public;
 grant execute on function public.get_my_entitlement(text) to authenticated;
 
-create or replace function public.consume_lifetime_comparison(p_monthly_limit integer default 20)
+create or replace function public.consume_lifetime_comparison(p_monthly_limit integer default null)
 returns table (
   monthly_period text,
   monthly_comparisons_used integer
@@ -170,7 +170,6 @@ declare
   uid uuid := auth.uid();
   cur_period text := to_char(timezone('America/Sao_Paulo', now()), 'YYYY-MM');
   ent public.user_entitlements%rowtype;
-  safe_limit integer := least(20, greatest(1, coalesce(p_monthly_limit, 20)));
 begin
   if uid is null then
     raise exception 'Not authenticated';
@@ -181,18 +180,11 @@ begin
     raise exception 'Conta sem Acesso Vitalício ativo.';
   end if;
 
-  if ent.monthly_period is distinct from cur_period then
-    ent.monthly_period := cur_period;
-    ent.monthly_comparisons_used := 0;
-  end if;
-
-  if ent.monthly_comparisons_used >= safe_limit then
-    raise exception 'Limite mensal de uso justo (% comparações/mês) atingido nesta conta vitalícia.', safe_limit;
-  end if;
-
+  -- Parâmetro legado ignorado. Não consome cota nem promove contas gratuitas.
+  -- Zero evita o bloqueio local de 20/mês em versões antigas já instaladas.
   update public.user_entitlements
   set monthly_period = cur_period,
-      monthly_comparisons_used = ent.monthly_comparisons_used + 1,
+      monthly_comparisons_used = 0,
       updated_at = now()
   where user_id = uid
   returning * into ent;
@@ -308,3 +300,8 @@ $$;
 
 revoke all on function public.delete_own_account() from public;
 grant execute on function public.delete_own_account() to authenticated;
+
+-- Remove a política de liberação geral, caso tenha sido aplicada.
+drop trigger if exists enforce_unlimited_lifetime on public.user_entitlements;
+drop trigger if exists grant_new_account_lifetime on auth.users;
+alter table public.user_entitlements alter column plan set default 'free';

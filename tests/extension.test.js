@@ -1720,10 +1720,10 @@ test("tela de login/cadastro e proteção de sessão no Side Panel e Relatório 
   assert.match(schemaSql, /enable row level security/i);
   assert.match(schemaSql, /grant select, insert, update, delete on table public\.user_states to authenticated/i);
   assert.match(schemaSql, /delete_own_account/);
-  assert.match(schemaSql, /least\(20,/i);
+  assert.doesNotMatch(schemaSql, /least\(20,/i);
   assert.match(schemaSql, /radius_km/);
-  assert.doesNotMatch(sidepanelHtml, /Compara[çc][õo]es ilimitadas/i);
-  assert.doesNotMatch(sidepanelJs, /Compara[çc][õo]es ilimitadas/i);
+  assert.match(sidepanelHtml, /Compara[çc][õo]es ilimitadas/i);
+  assert.match(sidepanelJs, /Uso ilimitado/i);
 
   assert.match(sidepanelHtml, /id="auth-view"/);
   assert.match(sidepanelHtml, /id="app-view"[^>]*is-hidden/);
@@ -1926,61 +1926,31 @@ test("freemium bloqueia >3 remédios no teste grátis, impede burla por novo e-m
   assert.equal(unlockedCheck.allowed, true);
   assert.equal(unlockedCheck.reason, "lifetime");
 
-  // Verifica cota mensal de uso justo (20 comparações/mês) e renovação no mês seguinte
-  let remoteMonthlyUsed = 19;
-  let remoteMonth = getCurrentMonthKey(new Date("2026-12-06T12:00:00Z"));
-  const quotaDeps = {
-    ...supaDeps,
-    now: new Date("2026-12-06T12:00:00Z"),
-    fetchImpl: async (url) => {
-      if (url.endsWith("/rest/v1/rpc/get_my_entitlement")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            plan: "lifetime",
-            free_comparisons_used: 1,
-            device_trial_used: true,
-            monthly_period: remoteMonth,
-            monthly_comparisons_used: remoteMonthlyUsed,
-          }),
-        };
-      }
-      if (url.endsWith("/rest/v1/rpc/consume_lifetime_comparison")) {
-        if (remoteMonthlyUsed >= 20) {
-          return { ok: false, status: 400, json: async () => ({ message: "Limite mensal atingido" }) };
-        }
-        remoteMonthlyUsed += 1;
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ monthly_period: remoteMonth, monthly_comparisons_used: remoteMonthlyUsed }),
-        };
-      }
-      return { ok: true, status: 204, text: async () => "" };
-    },
-  };
+  // Vitalícios continuam liberados mesmo após ultrapassar o antigo limite mensal.
+  for (const used of [19, 20, 21, 200]) {
+    const unlimitedDeps = {
+      ...supaDeps,
+      fetchImpl: async (url) => {
+        assert.ok(url.endsWith("/rest/v1/rpc/get_my_entitlement"), "Não deve consumir cota do vitalício");
+        return { ok: true, json: async () => ({ plan: "lifetime", monthly_period: getCurrentMonthKey(), monthly_comparisons_used: used }) };
+      },
+    };
+    const allowed = await checkComparisonEligibility("uid_1", 50, unlimitedDeps);
+    assert.equal(allowed.allowed, true);
+    assert.equal(allowed.entitlement.monthlyLimitReached, false);
+    assert.equal(allowed.entitlement.lifetimeMonthlyLimit, null);
+    assert.equal(allowed.entitlement.remainingMonthlyComparisons, null);
+    assert.equal((await consumeLifetimeComparison("uid_1", unlimitedDeps)).monthlyLimitReached, false);
+  }
 
-  const before20 = await checkComparisonEligibility("uid_1", 10, quotaDeps);
-  assert.equal(before20.allowed, true);
-  assert.equal(before20.entitlement.remainingMonthlyComparisons, 1);
+  // Servidor corrige um cache vitalício legado de volta para o plano gratuito.
+  remotePlan = "free";
+  assert.equal((await checkComparisonEligibility("uid_1", 4, supaDeps)).allowed, false);
+  const downgraded = await consumeLifetimeComparison("uid_1", supaDeps);
+  assert.equal(downgraded.plan, "free");
+  assert.equal(downgraded.remainingMonthlyComparisons, 0);
 
-  const after20 = await consumeLifetimeComparison("uid_1", quotaDeps);
-  assert.equal(after20.monthlyComparisonsUsed, 20);
-  assert.equal(after20.monthlyLimitReached, true);
-
-  const blockedMonth = await checkComparisonEligibility("uid_1", 2, quotaDeps);
-  assert.equal(blockedMonth.allowed, false);
-  assert.equal(blockedMonth.reason, "monthly_limit_reached");
-  assert.match(blockedMonth.message, /20 comparações/);
-
-  // No mês seguinte (janeiro), renova automaticamente para 0/20
-  const nextMonthDeps = { ...quotaDeps, now: new Date("2027-01-01T12:00:00Z") };
-  const renewed = await checkComparisonEligibility("uid_1", 8, nextMonthDeps);
-  assert.equal(renewed.allowed, true);
-  assert.equal(renewed.entitlement.monthlyComparisonsUsed, 0);
-
-  // Verifica elementos HTML, JS e SQL do paywall e cota mensal
+  // Verifica elementos do paywall e compatibilidade do RPC legado
   const sidepanelHtml = fs.readFileSync(path.join(ROOT, "sidepanel/index.html"), "utf8");
   const schemaSql = fs.readFileSync(path.join(ROOT, "supabase/schema.sql"), "utf8");
   assert.match(sidepanelHtml, /id="paywall-card"/);
@@ -1991,6 +1961,17 @@ test("freemium bloqueia >3 remédios no teste grátis, impede burla por novo e-m
   assert.match(schemaSql, /device_trials/);
   assert.match(schemaSql, /redeem_activation_code/);
   assert.match(schemaSql, /consume_lifetime_comparison/);
+});
+
+test("migração remove apenas a cota dos vitalícios e restaura novos cadastros gratuitos", () => {
+  const sql = fs.readFileSync(path.join(ROOT, "supabase/migrations/20261212_unlimited_lifetime.sql"), "utf8");
+  const repair = fs.readFileSync(path.join(ROOT, "supabase/migrations/20261212_restore_free_plan.sql"), "utf8");
+  assert.match(sql, /alter column plan set default 'free'/);
+  assert.match(sql, /if not found or ent.plan <> 'lifetime' then/);
+  assert.match(sql, /if uid is null then/);
+  assert.doesNotMatch(sql, /insert into public.user_entitlements|safe_limit|new.plan := 'lifetime'/);
+  assert.match(repair, /payment_ref is null/);
+  assert.match(repair, /2026-12-12 14:33:59.019407\+00/);
 });
 
 test("classifica e sinaliza medicamentos do Programa Farmácia Popular no catálogo e no relatório", () => {

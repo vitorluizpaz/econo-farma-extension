@@ -25,7 +25,7 @@
 <body>
 <main>
   <h1><svg class="brand-symbol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="brand-symbol__square" width="24" height="24" rx="6"/><path class="brand-symbol__cross" d="M9 5h6v4h4v6h-4v4H9v-4H5V9h4z"/></svg>Privacidade no Comprimi</h1>
-  <p>Esta política descreve o tratamento de dados pela extensão <strong>Comprimi — Comparador de Preços em Farmácias</strong>, anteriormente chamada EconoFarma. Atualizada em 11 de dezembro de 2026.</p>
+  <p>Esta política descreve o tratamento de dados pela extensão <strong>Comprimi — Comparador de Preços em Farmácias</strong>, anteriormente chamada EconoFarma. Atualizada em 12 de dezembro de 2026.</p>
 
   <h2>Dados usados e finalidade</h2>
   <p>Ao criar uma conta na extensão, você informa nome completo, e-mail e senha. Quando a sincronização em nuvem está ativa, a autenticação e a sincronização da sua lista de medicamentos, CEP, raio de distância e preferências entre dispositivos ocorrem via HTTPS no projeto Supabase da extensão (<code>dxalkiwhoqdrzbjpozeh.supabase.co</code>), com isolamento estrito por usuário (Row Level Security). Em modo local, a senha é protegida no navegador com salt aleatório e derivação PBKDF2-SHA256.</p>
@@ -39,11 +39,11 @@
   <p>Para redes com consulta por abas (PBM), a extensão abre abas de busca apenas quando você aciona a comparação e lê os dados de produtos e preços exibidos usando a sessão e o CEP configurados por você no próprio site. A extensão não lê nem armazena suas senhas das farmácias. As farmácias tratam os dados recebidos conforme suas próprias políticas.</p>
 
   <h2>Armazenamento, controle do plano e exclusão</h2>
-  <p>A sessão, a lista de medicamentos, as preferências e a última comparação ficam armazenadas até serem substituídas ou excluídas. Para controlar o limite do teste gratuito (1 comparação de até 3 medicamentos), evitar reutilização abusiva por múltiplas contas no mesmo navegador e controlar a cota de uso justo do Acesso Vitalício (20 comparações/mês), a extensão armazena um identificador técnico aleatório de dispositivo em <code>chrome.storage.local</code>, <code>localStorage</code>, <code>IndexedDB</code> e na tabela <code>device_trials</code> do servidor.</p>
+  <p>A sessão, a lista de medicamentos, as preferências e a última comparação ficam armazenadas até serem substituídas ou excluídas. Para controlar o limite do teste gratuito (1 comparação de até 3 medicamentos), evitar reutilização abusiva por múltiplas contas no mesmo navegador, a extensão armazena um identificador técnico aleatório de dispositivo em <code>chrome.storage.local</code>, <code>localStorage</code>, <code>IndexedDB</code> e na tabela <code>device_trials</code> do servidor.</p>
   <p>Use <strong>Zerar</strong> no painel para limpar sua lista de medicamentos e a última comparação salva. Use <strong>Conta → Excluir conta e dados</strong> para remover definitivamente sua conta, sua receita sincronizada e os caches locais associados à conta. Para remover todos os dados locais da extensão no navegador, desinstale-a. Relatórios PDF ou HTML exportados por você permanecem sob seu controle no dispositivo.</p>
 
   <h2>Pagamentos externos e caráter informativo</h2>
-  <p>A extensão oferece um teste gratuito e um plano opcional de <strong>Acesso Vitalício (R$ 30,00 — pagamento único, até 20 comparações/mês)</strong>. A venda é realizada diretamente pelo desenvolvedor (não pelo Google) e o pagamento é processado externamente pelo <strong>Mercado Pago</strong> via HTTPS usando apenas seu identificador de usuário e e-mail; a extensão não coleta nem armazena dados de cartão ou dados bancários.</p>
+  <p>A extensão oferece um teste gratuito e um plano opcional de <strong>Acesso Vitalício (R$ 30,00 — pagamento único, comparações ilimitadas)</strong>. A venda é realizada diretamente pelo desenvolvedor (não pelo Google) e o pagamento é processado externamente pelo <strong>Mercado Pago</strong> via HTTPS usando apenas seu identificador de usuário e e-mail; a extensão não coleta nem armazena dados de cartão ou dados bancários.</p>
   <p>O Comprimi é uma ferramenta exclusivamente informativa de comparação de preços e referência pública (SUS, RENAME, CEAF, Farmácia Popular e REMUME municipal). Ele não substitui orientação médica ou farmacêutica, e preços/estoques devem ser confirmados diretamente na farmácia.</p>
 
   <h2>Conformidade com Uso Limitado (Chrome Web Store)</h2>

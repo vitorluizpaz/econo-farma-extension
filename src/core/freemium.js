@@ -1,4 +1,4 @@
-/** Controle Freemium (1 comparação gratuita de até 3 medicamentos) + Acesso Vitalício (R$ 30,00). */
+/** Teste gratuito (até 3 medicamentos) e Acesso Vitalício ilimitado após ativação. */
 
 import { FREEMIUM_CONFIG } from "./freemium_config.js";
 import { supabaseEnsureValidAccessToken } from "./supabase_auth.js";
@@ -277,7 +277,7 @@ export async function getEntitlementState(accountId, deps = {}) {
   const storage = deps.storage || defaultStorage();
   const browserTrial = await readBrowserTrialState(deps);
   const currentMonth = getCurrentMonthKey(deps.now || new Date());
-  const monthlyLimit = Number(FREEMIUM_CONFIG.lifetimeMonthlyLimit || 20);
+  const monthlyLimit = FREEMIUM_CONFIG.lifetimeMonthlyLimit;
 
   const cachedObj = await storage.get([ACCOUNT_ENTITLEMENTS_KEY]).catch(() => ({}));
   const cachedAccount = accountId ? cachedObj?.[ACCOUNT_ENTITLEMENTS_KEY]?.[accountId] : null;
@@ -307,7 +307,7 @@ export async function getEntitlementState(accountId, deps = {}) {
     plan === "lifetime"
       ? Math.max(0, remoteMonthlyUsed != null ? remoteMonthlyUsed : cachedMonthlyUsed)
       : 0;
-  const monthlyLimitReached = plan === "lifetime" && monthlyComparisonsUsed >= monthlyLimit;
+  const monthlyLimitReached = false;
 
   // Se o servidor sabe que este navegador já usou o teste, propaga a trava para o navegador local
   if ((remote?.deviceTrialUsed || Number(remote?.freeComparisonsUsed || 0) >= 1) && !browserTrial.freeTrialUsed) {
@@ -350,7 +350,8 @@ export async function getEntitlementState(accountId, deps = {}) {
     monthlyPeriod: currentMonth,
     monthlyComparisonsUsed,
     lifetimeMonthlyLimit: monthlyLimit,
-    remainingMonthlyComparisons: plan === "lifetime" ? Math.max(0, monthlyLimit - monthlyComparisonsUsed) : 0,
+    // null representa ausência de limite, inclusive após serialização JSON.
+    remainingMonthlyComparisons: plan === "lifetime" ? null : 0,
     monthlyLimitReached,
     lifetimePriceLabel: FREEMIUM_CONFIG.lifetimePriceLabel,
     checkoutUrl: String(FREEMIUM_CONFIG.checkoutUrl || "").trim(),
@@ -360,14 +361,6 @@ export async function getEntitlementState(accountId, deps = {}) {
 export async function checkComparisonEligibility(accountId, medicationCount, deps = {}) {
   const entitlement = await getEntitlementState(accountId, deps);
   if (entitlement.isLifetime) {
-    if (entitlement.monthlyLimitReached) {
-      return {
-        allowed: false,
-        reason: "monthly_limit_reached",
-        message: `Você atingiu o limite mensal de uso justo (${entitlement.lifetimeMonthlyLimit} comparações em ${entitlement.monthlyPeriod}) do Acesso Vitalício. O contador renova automaticamente no dia 1º do próximo mês.`,
-        entitlement,
-      };
-    }
     return { allowed: true, reason: "lifetime", entitlement };
   }
   if (entitlement.trialUsed) {
@@ -390,66 +383,7 @@ export async function checkComparisonEligibility(accountId, medicationCount, dep
 }
 
 export async function consumeLifetimeComparison(accountId, deps = {}) {
-  if (!accountId) return getEntitlementState(accountId, deps);
-  const storage = deps.storage || defaultStorage();
-  const currentMonth = getCurrentMonthKey(deps.now || new Date());
-  const monthlyLimit = Number(FREEMIUM_CONFIG.lifetimeMonthlyLimit || 20);
-
-  const cachedObj = await storage.get([ACCOUNT_ENTITLEMENTS_KEY]).catch(() => ({}));
-  const prevMap = cachedObj?.[ACCOUNT_ENTITLEMENTS_KEY] || {};
-  const prevAcc = prevMap[accountId] || { plan: "lifetime" };
-  const prevCount = prevAcc.monthlyPeriod === currentMonth ? Number(prevAcc.monthlyComparisonsUsed || 0) : 0;
-  let nextCount = prevCount + 1;
-  let nextPeriod = currentMonth;
-
-  const config = deps.supabaseConfig === undefined ? SUPABASE_CONFIG : deps.supabaseConfig;
-  if (isSupabaseConfigured(config)) {
-    const fetchImpl = deps.fetchImpl || defaultFetch;
-    const accessToken = await getAccessToken(storage, config, fetchImpl);
-    if (accessToken) {
-      const { url, anonKey } = normalizeSupabaseConfig(config);
-      try {
-        const resp = await fetchImpl(`${url}/rest/v1/rpc/consume_lifetime_comparison`, {
-          method: "POST",
-          headers: {
-            apikey: anonKey,
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ p_monthly_limit: monthlyLimit }),
-        });
-        if (resp.ok) {
-          const data = await resp.json().catch(() => null);
-          const row = Array.isArray(data) ? data[0] : data;
-          if (row && typeof row === "object") {
-            nextPeriod = row.monthly_period ? String(row.monthly_period) : currentMonth;
-            nextCount = Number(row.monthly_comparisons_used ?? nextCount);
-          }
-        } else if (resp.status !== 404) {
-          const payload = await resp.json().catch(() => null);
-          const msg = String(payload?.message || "").trim();
-          if (msg) throw new Error(msg);
-        }
-      } catch (err) {
-        if (/limite mensal/i.test(err.message)) throw err;
-      }
-    }
-  }
-
-  await storage
-    .set({
-      [ACCOUNT_ENTITLEMENTS_KEY]: {
-        ...prevMap,
-        [accountId]: {
-          ...prevAcc,
-          plan: "lifetime",
-          monthlyPeriod: nextPeriod,
-          monthlyComparisonsUsed: nextCount,
-        },
-      },
-    })
-    .catch(() => {});
-
+  // Não consome cota nem chama o RPC legado, que pode ainda impor 20/mês.
   return getEntitlementState(accountId, deps);
 }
 

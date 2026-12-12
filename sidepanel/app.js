@@ -207,15 +207,9 @@ function renderPlanUI(entitlement, forceShowPaywall = false) {
   }
 
   if (entitlement.isLifetime) {
-    if (entitlement.monthlyLimitReached) {
-      els.planBanner.className = "plan-banner plan-banner--locked";
-      els.planBannerText.textContent = `Limite mensal atingido (${entitlement.monthlyComparisonsUsed}/${entitlement.lifetimeMonthlyLimit})`;
-      els.compareBtn.textContent = "Limite mensal atingido";
-    } else {
-      els.planBanner.className = "plan-banner plan-banner--pro";
-      els.planBannerText.textContent = `Acesso Vitalício ✓ • ${entitlement.monthlyComparisonsUsed}/${entitlement.lifetimeMonthlyLimit} no mês`;
-      els.compareBtn.textContent = "Comparar Preços Agora";
-    }
+    els.planBanner.className = "plan-banner plan-banner--pro";
+    els.planBannerText.textContent = "Acesso Vitalício ✓ • Uso ilimitado";
+    els.compareBtn.textContent = "Comparar Preços Agora";
     els.planUpgradeLink.classList.add("is-hidden");
     els.paywallCard.classList.add("is-hidden");
     els.couponFooter.classList.add("is-hidden");
@@ -1266,7 +1260,7 @@ async function runComparison() {
   if (isComparing || !currentAccount) return;
 
   const preCheck = await checkComparisonEligibility(currentAccount.id, 1);
-  if (!preCheck.allowed && (preCheck.reason === "trial_exhausted" || preCheck.reason === "monthly_limit_reached")) {
+  if (!preCheck.allowed && preCheck.reason === "trial_exhausted") {
     renderPlanUI(preCheck.entitlement, preCheck.reason === "trial_exhausted");
     setStatus(preCheck.message, true);
     if (preCheck.reason === "trial_exhausted") {
@@ -1398,7 +1392,7 @@ async function runComparison() {
 
     setStatus(
       allEmpty
-        ? "Nenhuma oferta encontrada (seu limite de comparações não foi descontado). Confira os medicamentos, o CEP e as farmácias selecionadas."
+        ? "Nenhuma oferta encontrada. Confira os medicamentos, o CEP e as farmácias selecionadas."
         : warnings.length > 0
         ? `Comparação concluída com avisos: ${warnings.join(" | ")}`
         : "Comparação concluída com sucesso!",
@@ -1791,7 +1785,7 @@ function wireEvents() {
       const ent = await getEntitlementState(currentAccount.id);
       renderPlanUI(ent, !ent.isLifetime);
       if (ent.isLifetime) {
-        setStatus("Acesso Vitalício liberado! Até 20 comparações/mês ativas.");
+        setStatus("Acesso Vitalício liberado! Uso ilimitado.");
       } else {
         setPaywallStatus("Pagamento ainda não identificado nesta conta. Aguarde alguns segundos e tente novamente.", true);
       }
