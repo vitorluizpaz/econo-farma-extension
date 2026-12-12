@@ -120,4 +120,4 @@ jobs:
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
-        run: node scripts/cws-publish.mjs "dist/econo-farma-extension-${TAG}.zip"
+        run: node scripts/cws-publish.mjs --skip-if-busy "dist/econo-farma-extension-${TAG}.zip"

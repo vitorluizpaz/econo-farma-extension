@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Chrome Web Store API v2. Credentials stay in GitHub Secrets, outside the ZIP.
-// Usage: node scripts/cws-publish.mjs <zip>
+// Usage: node scripts/cws-publish.mjs [--skip-if-busy] <zip>
 import { execFileSync } from "node:child_process";
 import { sign } from "node:crypto";
 import fs from "node:fs";
@@ -63,7 +63,7 @@ function compareVersions(left, right) {
 
 // Injectable I/O lets tests cover the actual upload/poll/publish sequence offline.
 export async function publishPackage({
-  zip, version, env = process.env, fetchFn = fetch, wait = sleep, log = console.log,
+  zip, version, env = process.env, fetchFn = fetch, wait = sleep, log = console.log, skipIfBusy = false,
 }) {
   const missing = ["CWS_PUBLISHER_ID", "CWS_EXTENSION_ID"].filter((key) => !env[key]);
   if (missing.length) throw new Error(`Missing environment variables: ${missing.join(", ")}.`);
@@ -113,6 +113,11 @@ export async function publishPackage({
       log(`Version ${version} is already pending review; nothing to upload.`);
       return "already-submitted";
     }
+    if (skipIfBusy) {
+      const activeVersion = pending.distributionChannels?.map((channel) => channel.crxVersion).filter(Boolean).join(", ") || "another version";
+      log(`Submission ${activeVersion} is currently ${pending.state}; queuing ${version} until review finishes.`);
+      return "queued-busy";
+    }
     throw new Error("Another submission is pending review or staged. Resolve it in the Developer Dashboard before publishing.");
   }
 
@@ -144,10 +149,12 @@ export async function publishPackage({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const zipPath = process.argv[2];
-    if (!zipPath || !fs.existsSync(zipPath)) throw new Error("Usage: node scripts/cws-publish.mjs <existing ZIP file>.");
+    const args = process.argv.slice(2);
+    const skipIfBusy = args.includes("--skip-if-busy") || process.env.CWS_WAIT_IF_BUSY === "true";
+    const zipPath = args.find((arg) => !arg.startsWith("-"));
+    if (!zipPath || !fs.existsSync(zipPath)) throw new Error("Usage: node scripts/cws-publish.mjs [--skip-if-busy] <existing ZIP file>.");
     const { version } = JSON.parse(execFileSync("unzip", ["-p", zipPath, "manifest.json"], { encoding: "utf8" }));
-    await publishPackage({ zip: fs.readFileSync(zipPath), version });
+    await publishPackage({ zip: fs.readFileSync(zipPath), version, skipIfBusy });
   } catch (error) {
     console.error(`${process.env.GITHUB_ACTIONS === "true" ? "::error::" : "error: "}${error.message}`);
     process.exitCode = 1;

@@ -170,3 +170,15 @@ test("CWS stops when authentication, upload version or submission state is unexp
     await assert.rejects(harness(replies).run());
   }
 });
+
+test("CWS skipIfBusy queues cleanly when another version is pending review or staged", async () => {
+  for (const status of [
+    { submittedItemRevisionStatus: revision("1.0.3", "PENDING_REVIEW") },
+    { submittedItemRevisionStatus: revision("1.0.4", "STAGED") },
+  ]) {
+    const h = harness([TOKEN, status], { version: "1.0.4", skipIfBusy: true });
+    assert.equal(await h.run(), "queued-busy");
+    assert.equal(h.calls.length, 2);
+    assert.ok(h.logs.some((line) => line.includes("queuing 1.0.4")));
+  }
+});
