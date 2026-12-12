@@ -308,6 +308,16 @@ function resolveTitleFromPicked(picked, attrTexts, fallbackText) {
   return stripPriceNoise(fallbackText);
 }
 
+function extractSlugContext(href) {
+  const cleaned = String(href || "").trim().split(/[?#]/)[0];
+  if (!cleaned) return "";
+  const segments = cleaned.replace(/^https?:\/\/[^/]+/i, "").split("/").filter(Boolean);
+  const last = (segments.pop() || "").replace(/\.(?:html?|php|aspx?)$/i, "");
+  if (!last || /^(?:p|produto|\d+)$/i.test(last)) return "";
+  const words = last.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return words.length >= 6 ? words : "";
+}
+
 function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts, href }, baseUrl) {
   if (OUT_OF_STOCK_RE.test(cardText || "")) {
     return null;
@@ -319,7 +329,10 @@ function buildProductFromCardData({ cardText, pickedTitle, anchorText, attrTexts
   if (!title || title.length < 4) return null;
 
   const baseContext = stripPriceNoise(cardText);
-  const extraContext = (attrTexts || [])
+  const slugContext = extractSlugContext(href);
+  const extraParts = [...(attrTexts || [])];
+  if (slugContext) extraParts.push(slugContext);
+  const extraContext = extraParts
     .filter((t) => !baseContext.toLowerCase().includes(t.toLowerCase()))
     .join(" ");
 
@@ -338,7 +351,7 @@ export function extractProductsFromSnapshot(snapshot, baseUrl) {
   const cardUrls = new Set();
   for (const card of snapshot.cards || []) {
     const url = resolveUrl(baseUrl, card.href || "");
-    if (url !== baseUrl) cardUrls.add(url.split("?")[0]);
+    if (url !== baseUrl) cardUrls.add(url.split("?")[0].replace(/\/+$/, ""));
     const product = buildProductFromCardData(card, baseUrl);
     if (product) cardProducts.push(product);
   }
@@ -349,7 +362,7 @@ export function extractProductsFromSnapshot(snapshot, baseUrl) {
     try {
       const payload = JSON.parse(trimmed);
       products.push(...extractProductsFromJson(payload, baseUrl).filter(
-        (product) => !cardUrls.has(product.url.split("?")[0])
+        (product) => !cardUrls.has(product.url.split("?")[0].replace(/\/+$/, ""))
       ));
     } catch {
       // Ignora JSON inválido
@@ -432,4 +445,77 @@ export function hasQueryMatch(products, query) {
   return products.some(
     (p) => normAscii(p.name).includes(qToken) || normAscii(p.context).includes(qToken)
   );
+}
+
+const SEARCH_SCROLL_OFFSETS = [0, 650, 1300, 1950, 2600, 3250, 0];
+
+/** Returns progressive scrollY positions so lazy-rendered cards below the fold hydrate. */
+export function computeSearchScrollOffset(attempt) {
+  const idx = Math.max(0, Number(attempt || 0));
+  return SEARCH_SCROLL_OFFSETS[idx % SEARCH_SCROLL_OFFSETS.length];
+}
+
+/**
+ * Decides when the browser tab polling loop can stop without prematurely aborting
+ * before target presentation cards below the fold or slow SPA prices render.
+ */
+export function shouldFinishSearchWait({
+  hasSpec,
+  specMatched,
+  hasQuery,
+  pendingPrices,
+  attempt,
+  stableQueryPolls,
+  stagnantPolls,
+}) {
+  if (specMatched) return true;
+  if (pendingPrices || !hasQuery) return false;
+  if (hasSpec) {
+    return attempt >= 6 && stagnantPolls >= 3;
+  }
+  return stableQueryPolls >= 2 && attempt >= 3;
+}
+
+/** Builds ordered browser search queries from specific to broad fallbacks. */
+export function buildBrowserTerms(spec) {
+  if (!spec) return [];
+  const terms = [];
+  const pushTerm = (value) => {
+    const cleaned = String(value || "").replace(/\s+/g, " ").trim();
+    if (cleaned && !terms.includes(cleaned)) terms.push(cleaned);
+  };
+
+  if (spec.browserQuery) {
+    pushTerm(spec.browserQuery);
+    if (/\bgotas\b/i.test(spec.browserQuery)) {
+      pushTerm(spec.browserQuery.replace(/\bgotas\b/gi, ""));
+    }
+    if (spec.browserQuery.includes(",")) {
+      pushTerm(spec.browserQuery.replace(/,/g, "."));
+    }
+  }
+
+  const count = Number(spec.expectedCount);
+  if (Number.isFinite(count) && count > 0 && spec.browserQuery) {
+    pushTerm(`${spec.browserQuery} ${count}`);
+  }
+
+  const form = String(spec.form || "").trim();
+  if (form && spec.query && spec.dosageValue) {
+    const formFreeBase = `${spec.query} ${spec.dosageValue}`;
+    if (Number.isFinite(count) && count > 0) {
+      pushTerm(`${formFreeBase} ${count}`);
+    }
+    pushTerm(formFreeBase);
+  }
+
+  const is1000Mg =
+    /\b1000\s*mg\b/i.test(`${spec.label || ""} ${spec.dosageMg || ""}`) ||
+    String(spec.dosageMg || "").trim() === "1000";
+  if (is1000Mg && spec.query) {
+    pushTerm(`${spec.query} 1g`);
+  }
+
+  pushTerm(spec.query);
+  return terms;
 }

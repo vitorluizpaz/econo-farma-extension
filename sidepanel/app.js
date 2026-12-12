@@ -20,8 +20,11 @@ import {
   saveAccountData,
 } from "../src/core/auth.js";
 import {
+  buildBrowserTerms,
+  computeSearchScrollOffset,
   extractProductsFromSnapshot,
   hasQueryMatch,
+  shouldFinishSearchWait,
 } from "../src/core/dom_extractor.js";
 import {
   checkComparisonEligibility,
@@ -853,7 +856,7 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
 
         // 1. Seletores diretos e rápidos O(N) (Droga Raia, Drogasil, Panvel, Nissei)
         for (const el of document.querySelectorAll(
-          "article[data-item-id], article[data-card], article, a[href*='/p-'], [data-testid*='product-card' i], .product-card, .card-produto"
+          "article[data-item-id], article[data-card], [data-item-id], [data-card], article, a[href*='/p-'], [data-testid*='product-card' i], [class*='product-card' i], .product-card, .card-produto"
         )) {
           addCandidate(el);
         }
@@ -873,13 +876,13 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
 
         const extractCard = (card, checkMulti) => {
           const rawQuick = card.textContent || "";
-          if (!rawQuick.includes("R$") || rawQuick.length > 2200) return null;
+          if (!rawQuick.includes("R$") || rawQuick.length > 2800) return null;
           const anchor = card.tagName === "A" ? card : card.querySelector("a[href]");
           if (!anchor) return null;
           if (checkMulti && isSimpleMultiWrapper(card)) return null;
 
           const cardText = spacedText(card);
-          if (!cardText.includes("R$") || cardText.length > 1800) return null;
+          if (!cardText.includes("R$") || cardText.length > 2400) return null;
 
           let pickedTitle = "";
           for (const sel of titleSelectors) {
@@ -936,9 +939,17 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
           }
         }
 
-        const pendingPrices = [...document.querySelectorAll("article[data-item-id], article[data-card]")]
-          .some((card) => !card.textContent.includes("R$") &&
-            !/indispon[ií]vel|esgotado|avise-?me/i.test(card.textContent));
+        const pendingPrices = [
+          ...document.querySelectorAll(
+            "article[data-item-id], article[data-card], [data-item-id], [data-card], [data-testid*='product-card' i], .product-card, .card-produto"
+          ),
+        ].some(
+          (card) =>
+            (card.tagName === "A" || Boolean(card.querySelector("a[href]"))) &&
+            (card.textContent || "").length < 2800 &&
+            !card.textContent.includes("R$") &&
+            !/indispon[ií]vel|esgotado|avise-?me/i.test(card.textContent)
+        );
         return { jsonTexts, cards, pendingPrices };
       },
     });
@@ -952,7 +963,7 @@ async function readExtractedProductsFromTab(tabId, baseUrl, scrollY = 0) {
 
 async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
   const startedAt = Date.now();
-  let deadline = startedAt + 7500;
+  let deadline = startedAt + 9000;
   const accumulated = new Map();
   const mergeProducts = (items) => {
     for (const item of items || []) {
@@ -964,24 +975,46 @@ async function waitForSearchResultsInTab(tabId, store, query, spec = null) {
 
   let attempt = 0;
   let stableQueryPolls = 0;
+  let prevCount = 0;
+  let stagnantPolls = 0;
   while (Date.now() < deadline) {
-    const scrollOffset = attempt === 1 ? 650 : attempt === 2 ? 1300 : 0;
+    const scrollOffset = computeSearchScrollOffset(attempt);
     attempt += 1;
     const latest = await readExtractedProductsFromTab(tabId, store.baseUrl, scrollOffset);
     if (latest.pendingPrices) deadline = startedAt + 25000;
     const all = mergeProducts(latest.products);
 
-    if (spec && all.some((p) => matchesBrowserProduct(p, spec))) {
+    if (all.length > prevCount) {
+      prevCount = all.length;
+      stagnantPolls = 0;
+    } else {
+      stagnantPolls += 1;
+    }
+
+    const specMatched = Boolean(spec && all.some((p) => matchesBrowserProduct(p, spec)));
+    if (specMatched) {
       // Breve leitura complementar para capturar eventuais cards mais baratos logo abaixo
       await sleep(250);
       const extra = await readExtractedProductsFromTab(tabId, store.baseUrl, 700);
       return mergeProducts(extra.products);
     }
-    if (hasQueryMatch(all, query)) {
+
+    const hasQuery = hasQueryMatch(all, query);
+    if (hasQuery) {
       stableQueryPolls += 1;
-      if (!latest.pendingPrices && stableQueryPolls >= 2 && attempt >= 3) {
-        return all;
-      }
+    }
+    if (
+      shouldFinishSearchWait({
+        hasSpec: Boolean(spec),
+        specMatched,
+        hasQuery,
+        pendingPrices: latest.pendingPrices,
+        attempt,
+        stableQueryPolls,
+        stagnantPolls,
+      })
+    ) {
+      return all;
     }
     await sleep(300);
   }
@@ -1067,30 +1100,6 @@ async function submitSearchViaInputInTab(tabId, store, query, spec = null) {
   return waitForSearchResultsInTab(tabId, store, query, spec);
 }
 
-function buildBrowserTerms(spec) {
-  const terms = [];
-  if (spec.browserQuery) {
-    terms.push(spec.browserQuery);
-    if (/\bgotas\b/i.test(spec.browserQuery)) {
-      const noGotas = spec.browserQuery.replace(/\bgotas\b/gi, "").replace(/\s+/g, " ").trim();
-      if (noGotas) terms.push(noGotas);
-    }
-    if (spec.browserQuery.includes(",")) {
-      terms.push(spec.browserQuery.replace(/,/g, "."));
-    }
-  }
-  const is1000Mg =
-    /\b1000\s*mg\b/i.test(`${spec.label || ""} ${spec.dosageMg || ""}`) ||
-    String(spec.dosageMg || "").trim() === "1000";
-  if (is1000Mg && spec.query) {
-    terms.push(`${spec.query} 1g`);
-  }
-  if (spec.query && !terms.includes(spec.query)) {
-    terms.push(spec.query);
-  }
-  return [...new Set(terms.filter(Boolean))];
-}
-
 async function queryBrowserStoreInTab(store, medications, restoreTabId = null) {
   const firstTerms = medications.length > 0 ? buildBrowserTerms(medications[0]) : [];
   const initialUrl =
@@ -1122,7 +1131,7 @@ async function queryBrowserStoreInTab(store, medications, restoreTabId = null) {
             }
             extracted = await waitForSearchResultsInTab(tab.id, store, term, spec);
           }
-          if (extracted.length === 0) {
+          if (extracted.length === 0 || !hasQueryMatch(extracted, term)) {
             const viaInput = await submitSearchViaInputInTab(tab.id, store, term, spec);
             if (hasQueryMatch(viaInput, term)) {
               extracted = viaInput;

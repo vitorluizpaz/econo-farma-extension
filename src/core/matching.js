@@ -2,7 +2,7 @@
 
 const PACK_UNIT_PATTERN = "(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?|un(?:id(?:ades?)?)?)\\b";
 const PACK_PREFIX_PATTERN = "(?:c\\/\\s*|cx\\s*c\\/\\s*|com\\s+|em\\s+)";
-const PACK_NO_NOISE = "(?!\\s*%)(?!\\s*(?:reais|r\\$|min(?:utos?)?|dias?|pts?|pontos?|x|vezes|mg|mcg|ml|g|frascos?|fr|ampolas?|amp|seringas?|ser|flaconetes?|tubos?|bisnagas?|sprays?|colirios?|gotejadores?)\\b)";
+const PACK_NO_NOISE = "(?!\\s*%)(?!\\s*(?:reais|r\\$|min(?:utos?)?|horas?|h|dias?|parcelas?|pts?|pontos?|x|vezes|mg|mcg|ml|g|frascos?|fr|ampolas?|amp|seringas?|ser|flaconetes?|tubos?|bisnagas?|sprays?|colirios?|gotejadores?)\\b)";
 
 const EXPLICIT_PACK_RE = new RegExp(
   `(?:${PACK_PREFIX_PATTERN}(\\d+)${PACK_NO_NOISE}(?=\\b|${PACK_UNIT_PATTERN})|\\b(\\d+)\\s*${PACK_UNIT_PATTERN})`,
@@ -658,6 +658,7 @@ export function compilePatternsForMedication(spec) {
       (dosagePartsForForm?.isLiquid || (spec.expectedVolumeMl != null && Number(spec.expectedVolumeMl) > 0));
     if (!hasSpecificLiquidSpec) {
       const longForm = {
+        ER: "liberacao\\s+prolongada",
         LP: "liberacao\\s+prolongada",
         CR: "liberacao\\s+controlada",
         GOTAS: "(?:gts|sol(?:ucao|\\.)?\\s*oral|susp(?:ensao|\\.)?\\s*oral)",

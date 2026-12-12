@@ -26,11 +26,14 @@ import {
 } from "../src/core/auth.js";
 import { isSupabaseConfigured } from "../src/core/supabase_config.js";
 import {
+  buildBrowserTerms,
+  computeSearchScrollOffset,
   extractProductsFromDocument,
   extractProductsFromJson,
   extractProductsFromSnapshot,
   hasQueryMatch,
   parseBrlPrices,
+  shouldFinishSearchWait,
 } from "../src/core/dom_extractor.js";
 import {
   formatCep,
@@ -2400,4 +2403,116 @@ test("laboratório com caracteres especiais casa só como texto literal (issue #
   const noBrand = createCustomMedication({ query: "losartana", dosageMg: "50mg", brand: "  " });
   assert.equal(noBrand.brand, "");
   assert.ok(matchesSpec("Losartana 50mg Lab. Brasil 30 comprimidos", noBrand));
+});
+
+test("Droga Raia encontra Divalcon ER 500mg 60cps e Carbolitium CR 450mg 90cps com slug, ruído e espera progressiva", () => {
+  const divalcon = createCustomMedication({ query: "Divalcon ER 500mg 60cps" });
+  const carbo90 = createCustomMedication({ query: "Carbolitium CR 450mg 90cps" });
+
+  // 1. Termos de busca incluem fallback com quantidade de comprimidos e sem sigla ER/CR
+  assert.deepEqual(buildBrowserTerms(divalcon), [
+    "divalcon er 500",
+    "divalcon er 500 60",
+    "divalcon 500 60",
+    "divalcon 500",
+    "divalcon",
+  ]);
+  assert.deepEqual(buildBrowserTerms(carbo90), [
+    "carbolitium cr 450",
+    "carbolitium cr 450 90",
+    "carbolitium 450 90",
+    "carbolitium 450",
+    "carbolitium",
+  ]);
+
+  // 2. Scroll progressivo percorre abaixo de 1300px e espera não encerra cedo com outra apresentação
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map(computeSearchScrollOffset),
+    [0, 650, 1300, 1950, 2600, 3250]
+  );
+  assert.equal(
+    shouldFinishSearchWait({
+      hasSpec: true,
+      specMatched: false,
+      hasQuery: true,
+      pendingPrices: false,
+      attempt: 3,
+      stableQueryPolls: 2,
+      stagnantPolls: 1,
+    }),
+    false
+  );
+  assert.equal(
+    shouldFinishSearchWait({
+      hasSpec: true,
+      specMatched: false,
+      hasQuery: true,
+      pendingPrices: false,
+      attempt: 6,
+      stableQueryPolls: 5,
+      stagnantPolls: 3,
+    }),
+    true
+  );
+  assert.equal(
+    shouldFinishSearchWait({
+      hasSpec: true,
+      specMatched: true,
+      hasQuery: true,
+      pendingPrices: false,
+      attempt: 1,
+      stableQueryPolls: 1,
+      stagnantPolls: 0,
+    }),
+    true
+  );
+
+  // 3. Card truncado da Droga Raia com slug completo e ruído "Retire em 2 horas" / "em 3 parcelas"
+  const raiaSnapshot = {
+    jsonTexts: [],
+    cards: [
+      {
+        cardText: "Divalcon ER 500mg 30 comprimidos Retire em 2 horas R$ 109,90 Comprar",
+        pickedTitle: "Divalcon ER 500mg 30 comprimidos",
+        anchorText: "Divalcon ER 500mg 30 comprimidos",
+        attrTexts: [],
+        href: "/divalcon-er-divalproato-de-sodio-500mg-30-comprimidos.html",
+      },
+      {
+        cardText: "Divalcon ER Divalproato de Sódio 500mg... Retire em 2 horas R$ 149,90 em 3 parcelas Comprar",
+        pickedTitle: "Divalcon ER Divalproato de Sódio 500mg...",
+        anchorText: "Divalcon ER Divalproato de Sódio 500mg...",
+        attrTexts: [],
+        href: "/divalcon-er-divalproato-de-sodio-500mg-60-comprimidos.html",
+      },
+      {
+        cardText: "Carbolitium CR 450mg 90 comprimidos Retire em 1 hora R$ 207,40 Comprar",
+        pickedTitle: "Carbolitium CR 450mg 90 comprimidos",
+        anchorText: "Carbolitium CR 450mg 90 comprimidos",
+        attrTexts: [],
+        href: "/carbolitium-cr-450mg-90-comprimidos.html",
+      },
+      {
+        cardText: "Carbolitium CR 450mg 60 comprimidos R$ 138,90 Comprar",
+        pickedTitle: "Carbolitium CR 450mg 60 comprimidos",
+        anchorText: "Carbolitium CR 450mg 60 comprimidos",
+        attrTexts: [],
+        href: "/carbolitium-cr-450mg-60-comprimidos.html",
+      },
+    ],
+  };
+
+  const products = extractProductsFromSnapshot(raiaSnapshot, "https://www.drogaraia.com.br");
+  const matchedDivalcon = products.filter((p) => matchesBrowserProduct(p, divalcon));
+  const matchedCarbo90 = products.filter((p) => matchesBrowserProduct(p, carbo90));
+
+  assert.equal(matchedDivalcon.length, 1);
+  assert.equal(matchedDivalcon[0].price, 149.9);
+  assert.equal(matchedCarbo90.length, 1);
+  assert.equal(matchedCarbo90[0].price, 207.4);
+
+  // 4. Forma por extenso e bloqueios negativos mantidos
+  assert.ok(matchesSpec("Divalcon Liberação Prolongada 500mg 60 comprimidos", divalcon));
+  assert.ok(!matchesSpec("Divalcon ER 250mg 60 comprimidos", divalcon));
+  assert.ok(!matchesSpec("Carbolitium 450mg 90 comprimidos", carbo90));
 });
