@@ -4,7 +4,7 @@ name: Chrome Web Store Queue
 # Chrome Web Store once any previous review (e.g. 1.0.3) finishes.
 on:
   schedule:
-    - cron: "17 */2 * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions: {}
