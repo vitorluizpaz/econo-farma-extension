@@ -367,6 +367,13 @@ export async function supabaseLoadAccountData(
   config,
   fetchImpl = defaultFetch
 ) {
+  // Uma edição local ainda não sincronizada (inclusive receita vazia) tem
+  // prioridade sobre a cópia antiga da nuvem, também após reabrir o painel.
+  const cached = (await storage.get(["accountStates"]))?.accountStates?.[accountId];
+  if (cached?._pendingSync) {
+    await supabaseSaveAccountData(accountId, cached, storage, config, fetchImpl).catch(() => {});
+    return structuredClone(cached);
+  }
   const session = await ensureValidSession(storage, config, fetchImpl);
   const { url, anonKey } = requireConfig(config);
 
@@ -481,11 +488,13 @@ export async function supabaseSaveAccountData(
       data.enabledStores && typeof data.enabledStores === "object" ? data.enabledStores : {},
   };
   await storage.set({
-    accountStates: { ...(raw?.accountStates || {}), [accountId]: payloadData },
+    accountStates: { ...(raw?.accountStates || {}), [accountId]: { ...payloadData, _pendingSync: true } },
   });
 
   const session = await ensureValidSession(storage, config, fetchImpl);
-  if (!session?.accessToken || session.user?.id !== accountId) return;
+  if (!session?.accessToken || session.user?.id !== accountId) {
+    throw new Error("Dados salvos neste navegador. Entre novamente para sincronizar sua receita.");
+  }
 
   const { url, anonKey } = requireConfig(config);
   const baseBody = {
@@ -523,8 +532,10 @@ export async function supabaseSaveAccountData(
         },
         fetchImpl
       );
-      return;
+    } else {
+      throw err;
     }
-    throw err;
   }
+  const latest = await storage.get(["accountStates"]);
+  await storage.set({ accountStates: { ...(latest?.accountStates || {}), [accountId]: payloadData } });
 }

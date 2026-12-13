@@ -107,6 +107,9 @@ function checkRef(file, ref, kind, base) {
 }
 
 for (const file of packageFiles) {
+  // Bundles de terceiros são autocontidos; seus recursos são copiados e
+  // verificados por scripts/vendor-receipt-libs.mjs (incluindo licenças).
+  if (file.startsWith("src/vendor/")) continue;
   const ext = path.extname(file);
   if (![".js", ".mjs", ".html", ".css"].includes(ext)) continue;
   const source = fs.readFileSync(path.join(ROOT, file), "utf8");

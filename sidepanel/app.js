@@ -42,7 +42,7 @@ import {
 } from "../src/core/matching.js";
 import { getStoresForCep } from "../src/core/regions.js";
 import { DEFAULT_RADIUS_KM, filterStoresByRadius, normalizeRadiusKm } from "../src/core/radius.js";
-import { extractTextFromPdfBuffer } from "../src/core/pdf_text.js";
+import { readPrescriptionFile } from "../src/core/prescription_reader.js";
 import { parsePrescriptionText } from "../src/core/prescription_parser.js";
 import { classifyMedicationSus } from "../src/core/sus_catalog.js";
 import { findCheapestInVtexStore } from "../src/core/vtex.js";
@@ -155,6 +155,7 @@ let pendingRxItems = [];
 let isComparing = false;
 let rxKeySeq = 0;
 let rxImportSequence = 0;
+let rxImportController = null;
 let visibleScraperTask = Promise.resolve();
 const comparisonDisabledControls = new Map();
 const activeScraperTabIds = new Set();
@@ -258,6 +259,7 @@ function setAuthTab(mode) {
 }
 
 function showAuthGate(mode = "login") {
+  resetPrescriptionImport();
   currentAccount = null;
   currentEntitlement = null;
   pendingCheckoutCheck = false;
@@ -373,7 +375,7 @@ async function enterAuthenticatedApp(account) {
   els.appView.classList.remove("is-hidden");
 }
 
-function saveState(invalidateResult = true) {
+function saveState(invalidateResult = true, propagateError = false) {
   if (invalidateResult) {
     state.lastResult = null;
     renderResults(null);
@@ -385,7 +387,10 @@ function saveState(invalidateResult = true) {
     showAllStores: state.showAllStores,
     medications: state.medications,
     enabledStores: state.enabledStores,
-  }).catch((err) => setStatus(`Erro ao salvar preferências: ${err.message}`, true));
+  }).catch((err) => {
+    if (propagateError) throw err;
+    setStatus(`Erro ao salvar preferências: ${err.message}`, true);
+  });
 }
 
 function saveLastResult(result) {
@@ -1490,80 +1495,42 @@ function renderRxPreview(items) {
   els.rxPreviewBox.classList.remove("is-hidden");
 }
 
-async function detectQrCodesFromImageFile(file) {
-  if (typeof BarcodeDetector !== "function") return [];
-  try {
-    const detector = new BarcodeDetector({ formats: ["qr_code"] });
-    const bitmap = await createImageBitmap(file);
-    try {
-      const codes = await detector.detect(bitmap);
-      return codes.map((c) => (c.rawValue || "").trim()).filter(Boolean);
-    } finally {
-      bitmap.close?.();
-    }
-  } catch {
-    return [];
-  }
+function resetPrescriptionImport() {
+  rxImportSequence += 1;
+  rxImportController?.abort();
+  rxImportController = null;
+  els.rxFileInput.value = "";
+  els.rxTextInput.value = "";
+  renderRxQrBox([], []);
+  renderRxPreview([]);
 }
 
 async function handleRxFileUpload(file) {
   if (!file) return;
-  const importSequence = ++rxImportSequence;
+  resetPrescriptionImport();
+  const importSequence = rxImportSequence;
+  rxImportController = new AbortController();
   setStatus(`Lendo receita "${file.name}"...`);
-  renderRxQrBox([], []);
-  renderRxPreview([]);
-  els.rxTextInput.value = "";
-
   try {
-    if (file.size > 20 * 1024 * 1024) throw new Error("O arquivo deve ter no máximo 20 MB.");
-    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    if (isPdf) {
-      const buffer = await file.arrayBuffer();
-      const { text, links } = await extractTextFromPdfBuffer(buffer);
-      if (importSequence !== rxImportSequence) return;
-      if (text) {
-        els.rxTextInput.value = text;
-      }
-      renderRxQrBox([], links);
-      const warnings = [];
-      const parsed = parsePrescriptionText(text, warnings);
-      renderRxPreview(parsed);
-      if (warnings.length > 0) {
-        setStatus(`${parsed.length} medicamento(s) identificado(s). ${warnings.join(" ")}`, true);
-      } else if (parsed.length > 0) {
-        setStatus(`${parsed.length} medicamento(s) extraído(s) do PDF da receita.`);
-      } else if (links.length > 0) {
-        setStatus("PDF sem texto selecionável (imagem escaneada), mas o link do QR foi detectado. Abra ou cole o texto abaixo.");
-      } else {
-        setStatus("Não foi possível ler texto neste PDF (parece escaneado). Cole o texto da receita abaixo.", true);
-      }
-      return;
-    }
-
-    const qrValues = await detectQrCodesFromImageFile(file);
+    const result = await readPrescriptionFile(file, {
+      signal: rxImportController.signal,
+      onProgress: (message) => {
+        if (importSequence === rxImportSequence) setStatus(message);
+      },
+    });
     if (importSequence !== rxImportSequence) return;
-    renderRxQrBox(qrValues, []);
-    const textFromQr = qrValues.filter((v) => !/^https?:\/\//i.test(v)).join("\n");
-    const warnings = [];
-    const parsed = textFromQr ? parsePrescriptionText(textFromQr, warnings) : [];
-    renderRxPreview(parsed);
-
-    if (warnings.length > 0) {
-      setStatus(`${parsed.length} medicamento(s) identificado(s). ${warnings.join(" ")}`, true);
-    } else if (parsed.length > 0) {
-      setStatus(`${parsed.length} medicamento(s) extraído(s) do QR Code.`);
-    } else if (qrValues.length > 0) {
-      setStatus("QR Code da receita lido! Abra o link acima e, se preferir, cole o texto dos remédios na caixa abaixo.");
+    els.rxTextInput.value = result.text;
+    renderRxQrBox(result.qrValues, result.links);
+    renderRxPreview(result.items);
+    if (result.items.length > 0) {
+      setStatus(`${result.items.length} medicamento(s) identificado(s). Confira nomes, dosagens e embalagens antes de importar.${result.warnings.length ? " " + result.warnings.join(" ") : ""}`, result.warnings.length > 0);
     } else {
-      setStatus(
-        typeof BarcodeDetector === "function"
-          ? "Nenhum QR Code detectado nesta imagem. Envie o PDF da receita digital ou cole o texto abaixo."
-          : "Leitor nativo de QR indisponível neste navegador. Envie o PDF ou cole o texto abaixo.",
-        true
-      );
+      setStatus(result.links.length || result.qrValues.length
+        ? "Link da receita identificado. Abra a página para obter a receita completa ou cole o texto abaixo."
+        : "Nenhum medicamento reconhecido. Use uma imagem nítida, com texto legível, ou cole o texto abaixo. Receitas manuscritas podem exigir preenchimento manual.", true);
     }
   } catch (err) {
-    if (importSequence !== rxImportSequence) return;
+    if (importSequence !== rxImportSequence || err.name === "AbortError") return;
     setStatus(`Erro ao ler arquivo da receita: ${err.message}`, true);
   }
 }
@@ -1936,6 +1903,8 @@ function wireEvents() {
   });
   els.rxParseTextBtn.addEventListener("click", () => {
     rxImportSequence += 1;
+    rxImportController?.abort();
+    rxImportController = null;
     const warnings = [];
     const parsed = parsePrescriptionText(els.rxTextInput.value, warnings);
     renderRxPreview(parsed);
@@ -1960,14 +1929,25 @@ function wireEvents() {
     els.addForm.reset();
   });
 
-  els.clearMedsBtn.addEventListener("click", () => {
+  els.clearMedsBtn.addEventListener("click", async () => {
+    resetPrescriptionImport();
+    els.addForm.reset();
+    els.newQty.value = "1";
+    setPrescriptionDrawer(null);
     state.medications = [];
     state.lastResult = null;
-    saveState();
-    saveLastResult(null).catch((err) => setStatus(`Erro ao apagar comparação: ${err.message}`, true));
     renderMedications();
     renderResults(null);
-    setStatus("Lista de medicamentos zerada.");
+    els.clearMedsBtn.disabled = true;
+    setStatus("Apagando dados da receita...");
+    try {
+      await Promise.all([saveState(true, true), saveLastResult(null)]);
+      setStatus("Receita, dados de importação e última comparação apagados.");
+    } catch (err) {
+      setStatus(`Receita limpa no painel. Não foi possível concluir a gravação/sincronização: ${err.message} Clique em Zerar para tentar novamente.`, true);
+    } finally {
+      els.clearMedsBtn.disabled = false;
+    }
   });
 
   els.addForm.addEventListener("submit", (event) => {

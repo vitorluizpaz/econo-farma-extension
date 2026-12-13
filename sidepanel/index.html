@@ -196,13 +196,14 @@
 
       <div id="rx-import-box" class="rx-box is-hidden">
         <div class="rx-head">
-          <strong>Importar Receita Digital (PDF ou Imagem c/ QR Code)</strong>
+          <strong>Importar receita (PDF, PNG ou JPEG)</strong>
           <button id="close-rx-btn" type="button" class="del-btn" title="Fechar">×</button>
         </div>
         <label class="rx-drop">
-          <span>Selecionar PDF ou Imagem da Receita (Memed, CFM, etc.)</span>
-          <input id="rx-file-input" type="file" accept=".pdf,application/pdf,image/*">
+          <span>Selecionar receita digitalizada ou imagem</span>
+          <input id="rx-file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
         </label>
+        <p class="pbm-hint">Leitura de texto e QR Code no seu dispositivo. Confira os itens antes de importar; manuscritos podem exigir correção manual.</p>
         <div id="rx-qr-box" class="rx-qr-box is-hidden"></div>
         <div class="rx-text-wrap">
           <textarea id="rx-text-input" rows="3" placeholder="Ou cole aqui o texto da receita digital para extrair automaticamente..."></textarea>

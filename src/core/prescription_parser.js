@@ -104,6 +104,9 @@ function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand,
   if (brand) cleaned = cleaned.replace(new RegExp(`\\b${escapeRegex(brand)}\\b`, "i"), " ");
 
   cleaned = cleaned
+    // OCR pode confundir o "1" de "1 caixa" com "|" ou "l".
+    // A embalagem não faz parte do nome pesquisável do medicamento.
+    .replace(/\b(?:[il]\s+)?(?:caixas?|cxs?)\b/gi, " ")
     .replace(/\((?:uso\s+cont[ií]nuo|gen[eé]rico|c1|lista\s+c1)?\)/gi, " ")
     .replace(/\bgen[eé]rico\b/gi, " ")
     .replace(/\bde\s+libera[cç][aã]o\s+(?:prolongada|controlada|retardada)\b/gi, " ");
@@ -327,10 +330,25 @@ export function parsePrescriptionText(rawText, warnings = []) {
   const jsonMeds = parseJsonQrPayload(trimmed, warnings);
   if (jsonMeds) return jsonMeds;
 
-  const lines = trimmed
+  const sourceLines = trimmed
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+  const lines = [];
+  for (const line of sourceLines) {
+    const previous = lines.at(-1);
+    const dosageContinuation = /^\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|ug|ui|g)\b/i.test(line);
+    const packageContinuation = /^(?:(?:c\/|com)\s*)?\d+\s*(?:cp|cps|cpr|comp(?:rimidos?)?|caps?|c[aá]psulas?|caixas?|cxs?|frascos?|ml)\.?\s*(?:[-–—.]\s*\d+\s*(?:caixas?|cxs?))?$/i.test(line);
+    const previousName = previous?.replace(/^\d+[.)\-\]]\s*/, "");
+    if (previous && !IGNORE_LINE_RE.test(previous) && !IGNORE_LINE_RE.test(line) &&
+      ((dosageContinuation && !DOSAGE_RE.test(previous) && /^[\p{L}\s+()-]{3,80}$/u.test(previousName)) ||
+        (packageContinuation && looksLikeMedicationLine(previous)))) {
+      lines[lines.length - 1] += ` ${line}`;
+    } else {
+      lines.push(line);
+    }
+  }
 
   const seenKeys = new Set();
   const meds = [];

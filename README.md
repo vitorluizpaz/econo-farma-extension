@@ -61,8 +61,8 @@ O **Comprimi** é uma extensão **Google Chrome Manifest V3** (zero-build em ES 
    - **Comprimidos e cápsulas:** distingue quantidades de caixa (`30cp` × `60cp`), marcas preferidas (ex.: `Medley`) e formas de liberação (`CR`, `ER`, `XR`, `LP`).
    - **Líquidos, gotas e frascos:** casa apresentações como `Rivotril GOTAS 2,5mg/ml 20ml`, `Amoxicilina 250mg/5ml 150ml` e `1 frasco`, inclusive quando farmácias omitem `/ml` (`2,5mg Gotas 20ml`), omitem `"Gotas"` (`Solução Oral 20ml`) ou exibem apenas o volume (`Rivotril 20ml B1`), bloqueando comprimidos.
    - **Combinados e associações:** reconhece fórmulas com dois ativos ou concentrações (como `Diprospan 5mg + 2mg/ml`, `Losartana + Hidroclorotiazida 50/12,5mg` e `Amoxicilina + Clavulanato`).
-4. **Leitura 100% local de receita digital (PDF e QR Code)**  
-   Importa receitas digitais em PDF (Memed, CFM etc. com descompressão `FlateDecode`) e imagens com QR Code via `BarcodeDetector` nativo do Chrome sem enviar o documento da receita para servidores externos.
+4. **Leitura 100% local de receitas (PDF, PNG, JPEG e QR Code)**
+   Importa PDFs digitais (incluindo fontes codificadas), PDFs escaneados e mistos de até 10 páginas e imagens PNG/JPEG. PDF.js e Tesseract com modelo em português são empacotados na extensão; não há download de código/modelo nem envio do documento a servidores. QR Code é complementar. Confira os itens na prévia: manuscritos ou imagens desfocadas podem exigir correção manual. Limites: 20 MB por arquivo e 40 megapixels por imagem.
 5. **Loja única × compra combinada + Exportação PDF/HTML**  
    Gera um relatório interativo com busca interna, filtro de itens no SUS, link direto para cada oferta (`Abrir oferta ↗`), **HTML offline** autocontido e impressão/exportação em **PDF**.
 
@@ -310,3 +310,9 @@ Distribuído sob a **Creative Commons Atribuição-NãoComercial 4.0 Internacion
 - **Proíbe:** uso com finalidade principalmente comercial ou compensação financeira sem autorização prévia do titular dos direitos.
 
 O pacote gerado por `npm run pack` já inclui o arquivo `LICENSE`.
+
+### Verificação da importação de receitas
+
+- `npm run vendor:receipts`: atualiza as cópias locais das bibliotecas com as versões fixadas no lockfile (incluindo licenças).
+- `npx playwright install chromium` e `npm run test:browser`: testes reais em Chrome com a extensão carregada, OCR de PNG/JPEG, PDF digital/escaneado/misto e limpeza persistente da receita. Não acessam contas reais.
+- `npm test`: regressões de sincronização, persistência e parser.

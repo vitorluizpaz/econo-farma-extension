@@ -13,12 +13,19 @@
     "pack": "node scripts/pack.mjs",
     "validate": "node scripts/validate-extension.mjs",
     "check": "npm run lint && npm test && npm run pack && npm run validate -- --zip dist/econo-farma-extension.zip",
-    "version": "node scripts/sync-version.mjs && git add manifest.json"
+    "version": "node scripts/sync-version.mjs && git add manifest.json",
+    "vendor:receipts": "node scripts/vendor-receipt-libs.mjs --write",
+    "test:browser": "node scripts/test-receipts-browser.mjs"
   },
   "license": "CC-BY-NC-4.0",
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@tesseract.js-data/por": "1.0.0",
     "eslint": "10.16.0",
-    "globals": "17.15.0"
+    "globals": "17.15.0",
+    "pdfjs-dist": "5.4.624",
+    "playwright": "1.66.0",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.1.2"
   }
 }

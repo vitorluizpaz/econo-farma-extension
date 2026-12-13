@@ -16,6 +16,7 @@ const PBKDF2_ITERATIONS = 100000;
 const SALT_BYTES = 16;
 const HASH_BITS = 256;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const accountSaveQueues = new WeakMap();
 
 function getCrypto() {
   if (!globalThis.crypto?.subtle || typeof globalThis.crypto.getRandomValues !== "function") {
@@ -384,6 +385,7 @@ export async function loadAccountData(
   storage = defaultStorage(),
   options = {}
 ) {
+  await accountSaveQueues.get(storage)?.catch(() => {});
   if (!accountId) return structuredClone(fallbackDefaults);
   const config = options.supabaseConfig === undefined ? SUPABASE_CONFIG : options.supabaseConfig;
   if (isSupabaseConfigured(config)) {
@@ -418,12 +420,21 @@ export async function loadAccountData(
   };
 }
 
-export async function saveAccountData(
+export function saveAccountData(
   accountId,
   data,
   storage = defaultStorage(),
   options = {}
 ) {
+  // Capture agora: o painel continua editável enquanto a rede está ocupada.
+  const snapshot = structuredClone(data);
+  const previous = accountSaveQueues.get(storage) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => saveAccountDataNow(accountId, snapshot, storage, options));
+  accountSaveQueues.set(storage, next);
+  return next;
+}
+
+async function saveAccountDataNow(accountId, data, storage, options) {
   if (!accountId) return;
   const config = options.supabaseConfig === undefined ? SUPABASE_CONFIG : options.supabaseConfig;
   if (isSupabaseConfigured(config)) {
