@@ -6,14 +6,14 @@
 
 **Compare toda a sua receita médica por CEP em até 14 redes de farmácias do Brasil, aproveite preços com seu PBM/CPF logado e identifique automaticamente medicamentos gratuitos pelo SUS.**
 
-[![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0d9488?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm)
-[![Versão](https://img.shields.io/badge/Versão-1.0.3-0f766e?style=flat-square)](manifest.json)
+[![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-157A4F?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm)
+[![Versão](https://img.shields.io/badge/Versão-1.0.5-0F6640?style=flat-square)](manifest.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/vitorluizpaz/econo-farma-extension/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/vitorluizpaz/econo-farma-extension/actions/workflows/ci.yml)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/vitorluizpaz/econo-farma-extension/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/vitorluizpaz/econo-farma-extension/actions/workflows/codeql.yml)
-[![Licença](https://img.shields.io/badge/Licença-CC%20BY--NC%204.0-334155?style=flat-square)](LICENSE)
+[![Licença](https://img.shields.io/badge/Licença-CC%20BY--NC%204.0-0B1A14?style=flat-square)](LICENSE)
 
 [**Instalar na Chrome Web Store**](https://chromewebstore.google.com/detail/flaoodkmncdnjopciiahjjodpfodpelm) ·
-[**Site Oficial & Tutorial**](https://vitorluizpaz.github.io/econofarma/) ·
+[**Site Oficial & Tutorial**](https://comprimi.com.br/) ·
 [**Vídeo Aula (YouTube)**](https://youtu.be/O0qq_ytrVzY) ·
 [**Política de Privacidade**](https://vitorluizpaz.github.io/econofarma-privacy/)
 
@@ -138,7 +138,7 @@ flowchart LR
 
 ```text
 econo-farma-extension/
-├── manifest.json                         # Manifesto Chrome Extension MV3 (v1.0.3)
+├── manifest.json                         # Manifesto Chrome Extension MV3 (v1.0.5)
 ├── privacy.html                          # Política de privacidade (LGPD + Chrome Web Store)
 ├── package.json                          # Scripts: lint, test, pack, validate, check
 ├── eslint.config.js                      # Regras do ESLint (flat config)

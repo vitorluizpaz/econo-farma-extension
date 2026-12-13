@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
 const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-const VERDE_ECONO = [0x15, 0x7a, 0x4f];
+const VERDE_COMPRIMI = [0x15, 0x7a, 0x4f];
 const BRANCO = [0xff, 0xff, 0xff];
 const SAMPLES = 8; // 8 x 8 samples per pixel for the anti-aliased corners
 
@@ -52,7 +52,7 @@ function drawIcon(size) {
           if (insideRoundedSquare(x, y, size, radius)) covered++;
         }
       }
-      const color = inCross(px, py) ? BRANCO : VERDE_ECONO;
+      const color = inCross(px, py) ? BRANCO : VERDE_COMPRIMI;
       const offset = (py * size + px) * 4;
       rgba[offset] = color[0];
       rgba[offset + 1] = color[1];
