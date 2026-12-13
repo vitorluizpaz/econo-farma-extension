@@ -370,10 +370,10 @@ export function createCustomMedication(input) {
         ? explicitDosage || liquidConc.matchedText
         : String(explicitDosage || inlineDosage?.[0] || "").trim();
 
-  let dosageValue = "";
-  let dosageUnit = "";
-  let dosageClean = "";
-  let dosageDisplayForLabel = "";
+  let dosageValue;
+  let dosageUnit;
+  let dosageClean;
+  let dosageDisplayForLabel;
   const isComboDosage = comboInfo.components.length > 1;
 
   if (isComboDosage) {
