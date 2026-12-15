@@ -2,7 +2,18 @@
 
 const PACK_UNIT_PATTERN = "(?:cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|c[aá]ps(?:ulas?)?|un(?:id(?:ades?)?)?)\\b";
 const PACK_PREFIX_PATTERN = "(?:c\\/\\s*|cx\\s*c\\/\\s*|com\\s+|em\\s+)";
-const PACK_NO_NOISE = "(?!\\s*%)(?!\\s*(?:reais|r\\$|min(?:utos?)?|horas?|h|dias?|parcelas?|pts?|pontos?|x|vezes|mg|mcg|ml|g|frascos?|fr|ampolas?|amp|seringas?|ser|flaconetes?|tubos?|bisnagas?|sprays?|colirios?|gotejadores?)\\b)";
+const PACK_NO_NOISE = "(?!\\s*%)(?!\\s*(?:reais|r\\$|min(?:utos?)?|horas?|h|dias?|parcelas?|pts?|pontos?|x|vezes|mg|mcg|ml|g|doses?|frascos?|fr|ampolas?|amp|seringas?|ser|flaconetes?|tubos?|bisnagas?|sprays?|colirios?|gotejadores?)\\b)";
+
+// A metered package count is separate from strength and from a /1 dose denominator.
+export const DOSE_PACK_RE = /(?<![\d.,])(?<!(?:mg|mcg|µg|ug|ui|g)\s*\/\s*)\b(\d+)\s*doses?\b/i;
+
+export function extractDoseCounts(text) {
+  return new Set([...stripAccents(text).matchAll(new RegExp(DOSE_PACK_RE, "gi"))].map((m) => Number(m[1])));
+}
+
+export function buildDoseCountPattern(count) {
+  return DOSE_PACK_RE.source.replace("(\\d+)", escapeRegex(String(count)));
+}
 
 const EXPLICIT_PACK_RE = new RegExp(
   `(?:${PACK_PREFIX_PATTERN}(\\d+)${PACK_NO_NOISE}(?=\\b|${PACK_UNIT_PATTERN})|\\b(\\d+)\\s*${PACK_UNIT_PATTERN})`,
@@ -15,7 +26,7 @@ const LIQUID_CONC_RE =
 const COMPACT_COMBO_DOSAGE_RE =
   /\b(\d+(?:[.,]\d+)?)\s*([+/])\s*(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|\u03bcg|ug|ui|g)(?:\s*\/\s*(?:(\d+(?:[.,]\d+)?)\s*)?ml)?\b/gi;
 const NON_LIQUID_RATIO_RE =
-  /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|g|ui)\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:g|dose)\b/i;
+  /\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|g|ui)\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:g|doses?)\b/i;
 const BOTTLE_VOLUME_RE = /\b(\d+(?:[.,]\d+)?)\s*ml\b/gi;
 const SALT_PREFIX_RE =
   /^(?:cloridrato|oxalato|hemifumarato|hemitartarato|bromidrato|mesilato|fosfato(?:\s+dissodico|\s+sodico)?|dipropionato|propionato|acetato|valerato|furoato|mononitrato|dinitrato|maleato|tartarato|besilato|succinato|fumarato|valproato|carbonato|citrato)\s+de\s+/i;
@@ -402,6 +413,7 @@ export function extractSearchTermsFromDrugName(rawText) {
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|\u03bcg|ug|ui|g)\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?ml\b/gi, " ")
     .replace(COMPACT_COMBO_DOSAGE_RE, " ")
     .replace(DOSAGE_UNIT_RE, " ")
+    .replace(new RegExp(DOSE_PACK_RE, "gi"), " ")
     .trim();
 
   const stopWords = new Set(["de", "da", "do", "dos", "das", "com", "sem", "para", "oral", "uso", "em"]);
@@ -482,7 +494,16 @@ function isLiquidPresentationText(text, prodInfo = null) {
 export function hasConflictingPackOrDosage(productName, spec) {
   const text = String(productName || "");
   if (getMedicationInputIssue(`${spec.label || ""} ${spec.query || ""}`)) return true;
-  if (NON_LIQUID_RATIO_RE.test(stripAccents(text))) return true;
+  const ratios = [...stripAccents(text).matchAll(new RegExp(NON_LIQUID_RATIO_RE, "gi"))];
+  if (ratios.some((m) => spec.packUnit !== "dose" || !/\/\s*(?:1\s*)?doses?$/i.test(m[0]))) return true;
+
+  const doseCounts = extractDoseCounts(text);
+  if (spec.packUnit === "dose") {
+    if (SOLID_FORM_WORDS_RE.test(stripAccents(text))) return true;
+    if (doseCounts.size > 0 && [...doseCounts].some((n) => n !== Number(spec.expectedCount))) return true;
+  } else if (spec.expectedCount != null && doseCounts.size > 0) {
+    return true;
+  }
 
   const expectedForm = spec.form || detectReleaseForm(spec.label);
   if (!expectedForm && detectReleaseForm(text)) return true;
@@ -569,7 +590,7 @@ export function hasConflictingPackOrDosage(productName, spec) {
     return false;
   }
 
-  if (spec.expectedCount != null) {
+  if (spec.expectedCount != null && spec.packUnit !== "dose") {
     const counts = new Set();
     for (const match of text.matchAll(EXPLICIT_PACK_RE)) {
       const raw = match[1] || match[2];
@@ -703,7 +724,8 @@ export function compilePatternsForMedication(spec) {
   if (spec.expectedVolumeMl != null && Number(spec.expectedVolumeMl) > 0) {
     compiled.push(new RegExp(buildVolumePattern(Number(spec.expectedVolumeMl)), "i"));
   } else if (spec.expectedCount != null && Number(spec.expectedCount) > 0) {
-    compiled.push(new RegExp(buildCountPattern(Number(spec.expectedCount)), "i"));
+    const countPattern = spec.packUnit === "dose" ? buildDoseCountPattern : buildCountPattern;
+    compiled.push(new RegExp(countPattern(Number(spec.expectedCount)), "i"));
   }
   return compiled;
 }

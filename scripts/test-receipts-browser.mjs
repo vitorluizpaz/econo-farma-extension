@@ -45,6 +45,29 @@ try {
   });
   await page.reload();
   await page.locator("#app-view").waitFor({ state: "visible" });
+  // Cadastro real e persistência de apresentação em doses, sem serviços externos.
+  await page.locator("#toggle-add-btn").click();
+  await page.locator("#new-query").fill("Avamys");
+  await page.locator("#new-dosage").fill("27,5 mcg");
+  await page.locator("#new-count").fill("120 doses");
+  await page.locator("#new-qty").fill("2");
+  await page.locator('#add-med-form button[type="submit"]').click();
+  await page.waitForFunction(async () => {
+    const med = (await chrome.storage.local.get("accountStates")).accountStates?.["receipt-test-user"]?.medications?.[0];
+    return med?.query === "avamys" && med?.packUnit === "dose" && med?.expectedCount === 120;
+  });
+  await page.reload();
+  await page.locator("#app-view").waitFor({ state: "visible" });
+  assert.match(await page.locator("#meds-list").innerText(), /Avamys 27,5mcg 120 doses/);
+  assert.match(await page.locator("#meds-list").innerText(), /Embalagens:/);
+  const savedDose = await page.evaluate(async () => (await chrome.storage.local.get("accountStates")).accountStates["receipt-test-user"].medications[0]);
+  assert.equal(savedDose.quantity, 2);
+  assert.equal(savedDose.dosageUnit, "mcg");
+  assert.equal(savedDose.expectedCount, 120);
+  assert.equal(savedDose.packUnit, "dose");
+  assert.equal(cloud.medications[0].packUnit, "dose");
+  if (process.env.DOSES_SCREENSHOT) await page.screenshot({ path: process.env.DOSES_SCREENSHOT });
+  console.log("ok: Avamys 27,5mcg 120 doses cadastrado, sincronizado e preservado ao reabrir");
   const expected = [
     ["losartana", "50", "mg", 30, 2],
     ["levotiroxina", "50", "mcg", 30, 1],

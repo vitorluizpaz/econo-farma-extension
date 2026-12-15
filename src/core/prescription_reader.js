@@ -21,7 +21,7 @@ export function validatePrescriptionFile(file) {
 export function parsePrescriptionSources(sources, warnings = []) {
   const seen = new Set();
   return sources.flatMap((text) => parsePrescriptionText(text, warnings)).filter((med) => {
-    const key = [med.query, med.dosageMg, med.form, med.expectedCount, med.expectedVolumeMl, med.brand].join("|");
+    const key = [med.query, med.dosageMg, med.form, med.expectedCount, med.expectedVolumeMl, med.packUnit, med.brand].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

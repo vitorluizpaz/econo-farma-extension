@@ -642,7 +642,7 @@ function renderMedications() {
     controls.className = "med-controls";
     const qtyLabel = document.createElement("span");
     qtyLabel.className = "sp-muted";
-    qtyLabel.textContent = "Caixas:";
+    qtyLabel.textContent = med.packUnit === "dose" ? "Embalagens:" : "Caixas:";
 
     const qtyBox = document.createElement("div");
     qtyBox.className = "qty-box";

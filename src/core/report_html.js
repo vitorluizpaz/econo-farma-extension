@@ -244,6 +244,7 @@ function isLiquidSpec(spec) {
 }
 
 function formatPackQty(spec, qty) {
+  if (spec.packUnit === "dose") return `${qty} ${qty === 1 ? "embalagem" : "embalagens"}`;
   if (isLiquidSpec(spec)) {
     if (/\b(?:ampolas?|seringas?|bisnagas?|tubos?|flaconetes?|sprays?)\b/i.test(spec.label || "")) {
       return `${qty} ${qty === 1 ? "embalagem" : "embalagens"}`;

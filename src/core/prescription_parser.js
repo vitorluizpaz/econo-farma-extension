@@ -5,6 +5,7 @@ import {
   brandPattern,
   compilePatternsForMedication,
   detectReleaseForm,
+  DOSE_PACK_RE,
   escapeRegex,
   extractBottleVolumes,
   extractNormalizedDosageInfo,
@@ -86,7 +87,7 @@ function cleanDrugName(line, dosageMatch, formMatch, packMatch, boxMatch, brand,
     .replace(/[—–|]/g, " ");
 
   if (boxMatch) cleaned = cleaned.replace(boxMatch[0], " ");
-  if (packMatch) cleaned = cleaned.replace(packMatch[0], " ");
+  if (packMatch) cleaned = cleaned.replace(packMatch[0], " ").replace(/\b(?:c\/|com)\s*$/i, " ");
   if (liquidConc || hasComboDosage) {
     cleaned = cleaned.replace(new RegExp(LIQUID_CONC_LINE_RE.source, "gi"), " ");
   }
@@ -154,10 +155,11 @@ function parseLineToMedication(rawLine, index, warnings) {
   const hasComboDosage = comboInfo.components.length > 1;
   const liquidConc = !hasComboDosage ? parseLiquidConcentration(line) : null;
   const dosageMatch = liquidConc || hasComboDosage ? null : line.match(DOSAGE_RE);
+  const dosePackMatch = line.match(DOSE_PACK_RE);
   const formMatch = line.match(FORM_RE);
   const bottleVolumes = [...extractBottleVolumes(line)];
   const expectedVolumeMl =
-    (liquidConc || comboInfo.hasLiquid) && bottleVolumes.length > 0
+    dosePackMatch ? null : (liquidConc || comboInfo.hasLiquid) && bottleVolumes.length > 0
       ? bottleVolumes[0]
       : !dosageMatch && !hasComboDosage && bottleVolumes.length > 0 && VOLUME_PACK_RE.test(line)
         ? bottleVolumes[0]
@@ -166,9 +168,9 @@ function parseLineToMedication(rawLine, index, warnings) {
   const rawPackCount = rawPackMatch ? Number(rawPackMatch[1] || rawPackMatch[2]) : null;
   const hasExplicitPackPrefix = Boolean(rawPackMatch?.[1]);
   const packMatch =
-    rawPackMatch && (hasExplicitPackPrefix ? rawPackCount >= 2 : rawPackCount >= 4)
+    dosePackMatch || (rawPackMatch && (hasExplicitPackPrefix ? rawPackCount >= 2 : rawPackCount >= 4)
       ? rawPackMatch
-      : null;
+      : null);
   const boxMatch = fullLine.match(BOX_QTY_RE);
   const brand = detectBrand(line);
 
@@ -212,6 +214,13 @@ function parseLineToMedication(rawLine, index, warnings) {
   }
   const form = formMatch ? formMatch[1].toUpperCase() : detectReleaseForm(line);
   const expectedCount = packMatch ? Number(packMatch[1] || packMatch[2]) : null;
+  if (dosePackMatch && (!Number.isSafeInteger(expectedCount) || expectedCount <= 0)) {
+    warnings.push(`Item ${index + 1} não importado. Informe uma quantidade inteira e positiva de doses.`);
+    return null;
+  }
+  const packUnit = dosePackMatch ? "dose" : expectedVolumeMl != null ? "ml"
+    : liquidConc || comboInfo.hasLiquid || /frasco|ampola|seringa/i.test(boxMatch?.[0] || "")
+      ? "frasco" : expectedCount ? "cp" : "";
   const quantity = boxMatch ? Math.max(1, Number(boxMatch[1])) : 1;
 
   const displayName = rawDrugName
@@ -226,7 +235,8 @@ function parseLineToMedication(rawLine, index, warnings) {
   else if (dosageMatch) labelParts.push(`${dosageValue}${dosageUnit}`);
   if (brand) labelParts.push(brand);
   if (expectedVolumeMl != null) labelParts.push(`${String(expectedVolumeMl).replace(".", ",")}ml`);
-  else if (expectedCount) labelParts.push(`${expectedCount}cps`);
+  else if (expectedCount) labelParts.push(packUnit === "dose"
+    ? `${expectedCount} ${expectedCount === 1 ? "dose" : "doses"}` : `${expectedCount}cps`);
 
   const baseSpec = {
     query: queryText,
@@ -239,6 +249,7 @@ function parseLineToMedication(rawLine, index, warnings) {
     brand,
     expectedCount,
     expectedVolumeMl,
+    packUnit,
     quantity,
   };
   const packageIssue = getMedicationPackageIssue(baseSpec);
@@ -249,7 +260,8 @@ function parseLineToMedication(rawLine, index, warnings) {
   const patterns = compilePatternsForMedication(baseSpec).map((re) => re.source);
 
   const keySlug = queryText.replace(/\s+/g, "_");
-  const packSlug = expectedVolumeMl != null ? `${expectedVolumeMl}ml` : expectedCount || "any";
+  const packSlug = packUnit === "dose" ? `${expectedCount}doses`
+    : expectedVolumeMl != null ? `${expectedVolumeMl}ml` : expectedCount || "any";
   const browserFormTerm =
     form.toUpperCase() === "GOTAS" && (liquidConc || comboInfo.hasLiquid || expectedVolumeMl != null)
       ? ""
@@ -270,14 +282,7 @@ function parseLineToMedication(rawLine, index, warnings) {
     brand,
     expectedCount,
     expectedVolumeMl,
-    packUnit:
-      expectedVolumeMl != null
-        ? "ml"
-        : liquidConc || comboInfo.hasLiquid || /frasco|ampola|seringa/i.test(boxMatch?.[0] || "")
-          ? "frasco"
-          : expectedCount
-            ? "cp"
-            : "",
+    packUnit,
     quantity,
     enabled: true,
     patterns,
@@ -308,6 +313,7 @@ function parseJsonQrPayload(trimmed, warnings) {
             dosageMg: item.dosageMg || item.dosagem,
             form: item.form || item.forma,
             expectedCount: item.expectedCount || item.quantidadeComprimidos || item.embalagem,
+            packUnit: item.packUnit,
             expectedVolumeMl: item.expectedVolumeMl || item.volumeMl || item.volume,
             brand: item.brand || item.laboratorio || item.marca,
             quantity: item.quantity || item.caixas || item.frascos || 1,
@@ -339,7 +345,7 @@ export function parsePrescriptionText(rawText, warnings = []) {
   for (const line of sourceLines) {
     const previous = lines.at(-1);
     const dosageContinuation = /^\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|μg|ug|ui|g)\b/i.test(line);
-    const packageContinuation = /^(?:(?:c\/|com)\s*)?\d+\s*(?:cp|cps|cpr|comp(?:rimidos?)?|caps?|c[aá]psulas?|caixas?|cxs?|frascos?|ml)\.?\s*(?:[-–—.]\s*\d+\s*(?:caixas?|cxs?))?$/i.test(line);
+    const packageContinuation = /^(?:(?:c\/|com)\s*)?\d+\s*(?:cp|cps|cpr|comp(?:rimidos?)?|caps?|c[aá]psulas?|caixas?|cxs?|frascos?|ml|doses?)\.?\s*(?:[-–—.]\s*\d+\s*(?:caixas?|cxs?))?$/i.test(line);
     const previousName = previous?.replace(/^\d+[.)\-\]]\s*/, "");
     if (previous && !IGNORE_LINE_RE.test(previous) && !IGNORE_LINE_RE.test(line) &&
       ((dosageContinuation && !DOSAGE_RE.test(previous) && /^[\p{L}\s+()-]{3,80}$/u.test(previousName)) ||
@@ -355,7 +361,7 @@ export function parsePrescriptionText(rawText, warnings = []) {
   lines.forEach((line, idx) => {
     const parsed = parseLineToMedication(line, idx, warnings);
     if (!parsed) return;
-    const dedup = `${parsed.query}|${parsed.dosageMg}|${parsed.form}|${parsed.expectedCount}|${parsed.expectedVolumeMl}|${parsed.brand}`;
+    const dedup = `${parsed.query}|${parsed.dosageMg}|${parsed.form}|${parsed.expectedCount}|${parsed.expectedVolumeMl}|${parsed.packUnit}|${parsed.brand}`;
     if (!seenKeys.has(dedup)) {
       seenKeys.add(dedup);
       meds.push(parsed);

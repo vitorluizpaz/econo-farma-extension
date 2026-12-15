@@ -486,6 +486,9 @@ export function buildBrowserTerms(spec) {
   };
 
   if (spec.browserQuery) {
+    if (spec.packUnit === "dose" && Number(spec.expectedCount) > 0) {
+      pushTerm(`${spec.browserQuery} ${spec.expectedCount} doses`);
+    }
     pushTerm(spec.browserQuery);
     if (/\bgotas\b/i.test(spec.browserQuery)) {
       pushTerm(spec.browserQuery.replace(/\bgotas\b/gi, ""));

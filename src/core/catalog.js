@@ -2,6 +2,7 @@
 
 import {
   buildCountPattern,
+  DOSE_PACK_RE,
   detectReleaseForm,
   extractBottleVolumes,
   extractNormalizedDosageInfo,
@@ -408,15 +409,18 @@ export function createCustomMedication(input) {
   let expectedVolumeMl = null;
   let packUnit = "";
   let containerLabel = "";
-  const inlinePack = !liquidConc && !comboInfo.hasLiquid ? rawInputQuery.match(INLINE_SOLID_PACK_RE) : null;
+  const inlinePack = rawInputQuery.match(DOSE_PACK_RE)
+    || (!liquidConc && !comboInfo.hasLiquid ? rawInputQuery.match(INLINE_SOLID_PACK_RE) : null);
   const explicitVol = Number(String(input.expectedVolumeMl ?? "").replace(",", "."));
   if (Number.isFinite(explicitVol) && explicitVol > 0) {
     expectedVolumeMl = Number(explicitVol.toFixed(2));
     packUnit = "ml";
   } else {
-    const rawPackStr = stripAccents(String(input.expectedCount ?? "")).replace(/\s+/g, " ").trim()
+    let rawPackStr = stripAccents(String(input.expectedCount ?? "")).replace(/\s+/g, " ").trim()
       || stripAccents(inlinePack?.[0] || "");
+    if (input.packUnit === "dose" && /^\d+$/.test(rawPackStr)) rawPackStr += " doses";
     if (rawPackStr) {
+      const doseMatch = rawPackStr.match(/^(\d+)\s*doses?$/i);
       const volMatch = rawPackStr.match(
         /^(?:(?:\d+)\s*(?:frascos?|fr|caixas?|cxs?|un(?:id(?:ades?)?)?|amp(?:olas?)?|seringas?|ser)\s*(?:c\/\s*|com\s*|de\s*)?)?(\d+(?:[.,]\d+)?)\s*ml$/i
       );
@@ -428,7 +432,13 @@ export function createCustomMedication(input) {
         /^(?:(?:cx|caixa)\s*(?:c\/\s*|com\s*)?)?(\d+)\s*(cp|cps|cpr|comp(?:r(?:imidos?)?)?|cap|caps|caps(?:ulas?)?|un(?:id(?:ades?)?)?)?$/i
       );
 
-      if (volMatch) {
+      if (doseMatch) {
+        count = Number(doseMatch[1]);
+        if (!Number.isSafeInteger(count) || count <= 0) {
+          throw new Error("Informe uma quantidade inteira e positiva de doses (ex.: 120 doses).");
+        }
+        packUnit = "dose";
+      } else if (volMatch) {
         const volNum = Number(volMatch[1].replace(",", "."));
         if (!Number.isFinite(volNum) || volNum <= 0) {
           throw new Error("Informe um volume positivo em ml (ex.: 20ml ou 1 frasco 20ml).");
@@ -471,7 +481,7 @@ export function createCustomMedication(input) {
           packUnit = "cp";
         }
       } else {
-        throw new Error("Formato de embalagem inválido. Use ex.: 30cp, 20ml, 1 frasco ou 1 ampola.");
+        throw new Error("Formato de embalagem inválido. Use ex.: 30cp, 120 doses, 20ml, 1 frasco ou 1 ampola.");
       }
     } else {
       const inlineVols = [...extractBottleVolumes(rawInputQuery)];
@@ -510,7 +520,7 @@ export function createCustomMedication(input) {
     if (dosageDisplayForLabel) autoLabelParts.push(dosageDisplayForLabel);
     if (brand) autoLabelParts.push(brand);
     if (expectedVolumeMl) autoLabelParts.push(`${String(expectedVolumeMl).replace(".", ",")}ml`);
-    else if (count) autoLabelParts.push(`${count}cps`);
+    else if (count) autoLabelParts.push(packUnit === "dose" ? `${count} ${count === 1 ? "dose" : "doses"}` : `${count}cps`);
     else if (containerLabel) autoLabelParts.push(containerLabel);
   }
 
